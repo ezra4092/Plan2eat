@@ -248,7 +248,7 @@
     <div class="lp-container">
       <div class="lp-testimonial-box lp-reveal">
         <div class="lp-testi-avatar" aria-hidden="true">NF</div>
-        <h3 class="lp-testi-name">Nandana Faira</h3>
+        <h3 class="lp-testi-name">Nandana Fakhrullah</h3>
         <span class="lp-testi-role">Pelanggan Aktif Plan2Eat</span>
         <p class="lp-testi-quote">
           &ldquo;Sejak pakai fitur Meal Plan di Plan2Eat, jadwal makan siang dan malam jadi teratur tanpa harus bingung milih tiap hari. Malamnya juga sering dapet menu sehat murah dari Night Flash Sale.&rdquo;
