@@ -8,6 +8,7 @@ use App\Models\MealPlan;
 use App\Models\Menu;
 use App\Models\Pesanan;
 use App\Models\Umkm;
+use App\Services\MediaStorageService;
 use App\Services\OrderService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -42,11 +43,18 @@ class PesananController extends Controller
                     ->with('error', "Maaf, toko {$namaToko} sedang tutup sehingga menu tidak dapat dipesan saat ini.");
             }
 
+            $isCompanion = $request->boolean('companion');
             $idFlashSale = $request->query('fs');
             $flashSale = $idFlashSale ? Flashsale::find($idFlashSale) : null;
 
             // Jika keranjang berisi menu dari UMKM berbeda, reset keranjang agar 1 pesanan = 1 UMKM
+            // Jika menambah item dadakan / Flash Sale dari luar keranjang Meal Plan, pastikan id_plan dibersihkan
             if (!empty($cart['id_umkm']) && (int) $cart['id_umkm'] !== (int) $menu->id_umkm) {
+                $cart = [
+                    'id_umkm' => $menu->id_umkm,
+                    'items'   => [],
+                ];
+            } elseif (! $isCompanion && ($flashSale || ! empty($cart['id_plan']))) {
                 $cart = [
                     'id_umkm' => $menu->id_umkm,
                     'items'   => [],
@@ -54,6 +62,13 @@ class PesananController extends Controller
             }
 
             $cart['id_umkm'] = $menu->id_umkm;
+            if (empty($cart['metode_pengiriman'])) {
+                $cart['metode_pengiriman'] = 'Diantar';
+            }
+            if (empty($cart['id_plan']) && empty($cart['opsi_waktu_dadakan'])) {
+                $cart['opsi_waktu_dadakan'] = 'sekarang';
+                $cart['jam_dadakan'] = now('Asia/Jakarta')->format('H:i');
+            }
 
             // Tentukan apakah menu ini adalah menu paketan
             $isPaket = !is_null($menu->jenis_menu)
@@ -86,7 +101,9 @@ class PesananController extends Controller
                     'harga_satuan'  => $hargaSatuan,
                     'stok_maks'     => $flashSale ? $flashSale->stok_sisa : $menu->stok_harian,
                     'kuantitas'     => 1,
-                    'waktu'         => $isPaket ? '08:00' : '12:00', // Menu 1 paket default jam 08:00
+                    'waktu'         => ! empty($cart['id_plan'])
+                        ? ($isPaket ? '08:00' : '12:00')
+                        : ($cart['jam_dadakan'] ?? now('Asia/Jakarta')->format('H:i')),
                 ];
 
                 // Jika menu paketan dan baru 1 menu di keranjang, sertakan menu pendamping dari UMKM yang sama sebagai Menu 2
@@ -113,6 +130,7 @@ class PesananController extends Controller
             }
 
             session(['cart' => $cart]);
+            session()->save();
 
             // Redirect bersih tanpa query string
             return redirect()->route('pelanggan.keranjang');
@@ -135,10 +153,109 @@ class PesananController extends Controller
     }
 
     /**
-     * Menyimpan perubahan kuantitas & jam makan dari halaman Keranjang atau Menu Mitra, lalu lanjut/balas JSON.
+     * Menyimpan perubahan kuantitas, metode pengiriman, & jam/jadwal dari halaman Menu Mitra atau Keranjang.
      */
     public function updateKeranjang(Request $request): RedirectResponse|JsonResponse
     {
+        if ($request->boolean('sync_from_menu')) {
+            $idUmkm = (int) $request->input('id_umkm', 0);
+            $umkm = Umkm::with('user')->where('id_umkm', $idUmkm)->terverifikasi()->first();
+
+            if (! $umkm || ! $umkm->isBukaDanAktif()) {
+                $namaToko = $umkm?->nama_vendor ?? 'Mitra';
+
+                return redirect()
+                    ->route('pelanggan.mitra')
+                    ->with('error', "Maaf, toko {$namaToko} sedang tutup atau ditangguhkan sehingga pesanan tidak dapat diproses saat ini.");
+            }
+
+            $rawQuantities = (array) $request->input('menu_quantities', []);
+            $selectedIds = collect($rawQuantities)
+                ->filter(fn ($qty): bool => (int) $qty > 0)
+                ->keys()
+                ->map(fn ($id): int => (int) $id)
+                ->values();
+
+            if ($selectedIds->isEmpty()) {
+                return redirect()
+                    ->route('pelanggan.menu', ['id_umkm' => $idUmkm])
+                    ->with('error', 'Silakan pilih minimal 1 menu terlebih dahulu.');
+            }
+
+            $menus = Menu::with('jenisMenu')
+                ->where('id_umkm', $idUmkm)
+                ->where('status', true)
+                ->where('stok_harian', '>', 0)
+                ->whereIn('id_menu', $selectedIds)
+                ->get()
+                ->keyBy('id_menu');
+
+            $existingCart = session('cart', []);
+            $sameManualUmkm = (int) ($existingCart['id_umkm'] ?? 0) === $idUmkm && empty($existingCart['id_plan']);
+            $existingWaktuByMenu = [];
+            if ($sameManualUmkm && ! empty($existingCart['items'])) {
+                foreach ($existingCart['items'] as $existingItem) {
+                    if (empty($existingItem['id_flash_sale'])) {
+                        $existingWaktuByMenu[(int) $existingItem['id_menu']] = $existingItem['waktu'] ?? null;
+                    }
+                }
+            }
+
+            $nowWib = now('Asia/Jakarta');
+            $defaultJam = $sameManualUmkm
+                ? ($existingCart['jam_dadakan'] ?? $nowWib->format('H:i'))
+                : $nowWib->format('H:i');
+
+            $items = [];
+            foreach ($rawQuantities as $menuId => $rawQty) {
+                $menuIdInt = (int) $menuId;
+                $qtyInt = (int) $rawQty;
+                if ($qtyInt <= 0 || ! $menus->has($menuIdInt)) {
+                    continue;
+                }
+
+                $menu = $menus->get($menuIdInt);
+                $qty = max(1, min((int) $menu->stok_harian, $qtyInt));
+                $isPaket = ! is_null($menu->jenis_menu)
+                    || str_contains(strtolower($menu->nama_makanan), 'paket')
+                    || str_contains(strtolower($menu->nama_makanan), 'box')
+                    || str_contains(strtolower($menu->nama_makanan), 'plan');
+
+                $items[] = [
+                    'id_menu'       => $menu->id_menu,
+                    'id_flash_sale' => null,
+                    'nama_makanan'  => $menu->nama_makanan,
+                    'jenis_nama'    => $menu->jenisMenu?->nama ?? ($isPaket ? 'Menu Paketan' : 'Menu Satuan'),
+                    'is_paket'      => $isPaket,
+                    'harga_satuan'  => (float) $menu->harga_normal,
+                    'stok_maks'     => (int) $menu->stok_harian,
+                    'kuantitas'     => $isPaket ? 1 : $qty,
+                    'waktu'         => $existingWaktuByMenu[$menu->id_menu] ?? $defaultJam,
+                ];
+            }
+
+            if (empty($items)) {
+                return redirect()
+                    ->route('pelanggan.menu', ['id_umkm' => $idUmkm])
+                    ->with('error', 'Silakan pilih minimal 1 menu yang masih tersedia.');
+            }
+
+            $cart = [
+                'id_umkm'            => $idUmkm,
+                'metode_pengiriman'  => $sameManualUmkm ? ($existingCart['metode_pengiriman'] ?? 'Diantar') : 'Diantar',
+                'opsi_waktu_dadakan' => $sameManualUmkm ? ($existingCart['opsi_waktu_dadakan'] ?? 'sekarang') : 'sekarang',
+                'jam_dadakan'        => $defaultJam,
+                'tgl_mulai'          => $nowWib->toDateString(),
+                'tgl_selesai'        => null,
+                'items'              => $items,
+            ];
+
+            session(['cart' => $cart]);
+            session()->save();
+
+            return redirect()->route('pelanggan.keranjang');
+        }
+
         if ($request->expectsJson() || $request->has('id_menu')) {
             $idMenu = (int) $request->input('id_menu', 0);
             $requestedQty = max(0, (int) $request->input('qty', 0));
@@ -163,7 +280,7 @@ class PesananController extends Controller
                 'items' => [],
             ]);
 
-            if (! empty($cart['id_umkm']) && (int) $cart['id_umkm'] !== (int) $menu->id_umkm) {
+            if ((! empty($cart['id_umkm']) && (int) $cart['id_umkm'] !== (int) $menu->id_umkm) || ! empty($cart['id_plan'])) {
                 $cart = [
                     'id_umkm' => $menu->id_umkm,
                     'items' => [],
@@ -171,6 +288,16 @@ class PesananController extends Controller
             }
 
             $cart['id_umkm'] = $menu->id_umkm;
+            if (empty($cart['metode_pengiriman'])) {
+                $cart['metode_pengiriman'] = 'Diantar';
+            }
+            if (empty($cart['opsi_waktu_dadakan'])) {
+                $cart['opsi_waktu_dadakan'] = 'sekarang';
+            }
+            if (empty($cart['jam_dadakan'])) {
+                $cart['jam_dadakan'] = now('Asia/Jakarta')->format('H:i');
+            }
+
             $qty = min((int) $menu->stok_harian, $requestedQty);
 
             $existingIndex = null;
@@ -180,6 +307,11 @@ class PesananController extends Controller
                     break;
                 }
             }
+
+            $isPaket = ! is_null($menu->jenis_menu)
+                || str_contains(strtolower($menu->nama_makanan), 'paket')
+                || str_contains(strtolower($menu->nama_makanan), 'box')
+                || str_contains(strtolower($menu->nama_makanan), 'plan');
 
             if ($qty === 0) {
                 if ($existingIndex !== null) {
@@ -197,16 +329,17 @@ class PesananController extends Controller
                     'id_menu' => $menu->id_menu,
                     'id_flash_sale' => null,
                     'nama_makanan' => $menu->nama_makanan,
-                    'jenis_nama' => $menu->jenisMenu?->nama ?? 'Menu Satuan',
-                    'is_paket' => false,
+                    'jenis_nama' => $menu->jenisMenu?->nama ?? ($isPaket ? 'Menu Paketan' : 'Menu Satuan'),
+                    'is_paket' => $isPaket,
                     'harga_satuan' => (float) $menu->harga_normal,
                     'stok_maks' => (int) $menu->stok_harian,
                     'kuantitas' => $qty,
-                    'waktu' => '12:00',
+                    'waktu' => $cart['jam_dadakan'],
                 ];
             }
 
             session(['cart' => $cart]);
+            session()->save();
 
             $totalPorsi = 0;
             $subtotal = 0;
@@ -239,35 +372,95 @@ class PesananController extends Controller
                 ->with('error', "Maaf, toko {$cartUmkm->nama_vendor} sedang tutup sehingga pesanan tidak dapat diproses saat ini.");
         }
 
+        $isMealPlanCart = ! empty($cart['id_plan']);
+
+        $rules = [
+            'metode_pengiriman' => 'required|string|in:Diantar,Ambil Sendiri,Antar Kurir,Ambil di Warung',
+        ];
+        if ($isMealPlanCart) {
+            $rules['tgl_mulai'] = 'required|date';
+            $rules['tgl_selesai'] = 'nullable|date|after_or_equal:tgl_mulai';
+        } else {
+            $rules['opsi_waktu_dadakan'] = 'nullable|string|in:sekarang,2_jam,3_jam,custom';
+            $rules['jam_dadakan'] = 'nullable|date_format:H:i';
+        }
+
+        $validated = $request->validate($rules, [
+            'metode_pengiriman.required' => 'Silakan pilih opsi pengiriman (Diantar atau Ambil Sendiri).',
+            'metode_pengiriman.in'       => 'Opsi metode pengiriman tidak valid.',
+            'tgl_mulai.required'         => 'Tanggal mulai Meal Plan wajib diisi.',
+            'tgl_selesai.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
+            'jam_dadakan.date_format'    => 'Format jam pesanan tidak valid (HH:MM).',
+        ]);
+
+        $nowWib = now('Asia/Jakarta');
+        $metodePengiriman = $validated['metode_pengiriman'];
+        if ($metodePengiriman === 'Antar Kurir') {
+            $metodePengiriman = 'Diantar';
+        } elseif ($metodePengiriman === 'Ambil di Warung') {
+            $metodePengiriman = 'Ambil Sendiri';
+        }
+
+        $cart['metode_pengiriman'] = $metodePengiriman;
+
         $itemsInput = $request->input('items', []);
 
-        foreach ($cart['items'] as $index => &$item) {
-            if (isset($itemsInput[$index])) {
-                // Jika menu paketan, kuantitas tetap 1; jika satuan, ikuti input user
-                if ($item['is_paket']) {
-                    $item['kuantitas'] = 1;
-                } else {
-                    $qty = max(1, min((int) $item['stok_maks'], (int) ($itemsInput[$index]['kuantitas'] ?? 1)));
-                    $item['kuantitas'] = $qty;
-                }
-
-                $item['waktu'] = $itemsInput[$index]['waktu'] ?? '12:00';
-            }
-        }
-        unset($item);
-
-        $tglMulai = $request->input('tgl_mulai', now('Asia/Jakarta')->toDateString());
-        if (! empty($cart['id_plan'])) {
-            $tomorrow = now('Asia/Jakarta')->addDay()->toDateString();
+        if ($isMealPlanCart) {
+            $tomorrow = $nowWib->copy()->addDay()->toDateString();
+            $tglMulai = Carbon::parse($validated['tgl_mulai'])->toDateString();
             if ($tglMulai < $tomorrow) {
-                return back()->with('error', 'Pemesanan dari Meal Plan hanya dapat dijadwalkan minimal untuk esok hari (H+1).');
+                return back()->withInput()->with('error', 'Pemesanan dari Meal Plan hanya dapat dijadwalkan minimal untuk esok hari (H+1).');
             }
-        }
 
-        $cart['tgl_mulai']   = $tglMulai;
-        $cart['tgl_selesai'] = $request->input('tgl_selesai');
+            $cart['tgl_mulai'] = $tglMulai;
+            $cart['tgl_selesai'] = ! empty($validated['tgl_selesai'])
+                ? Carbon::parse($validated['tgl_selesai'])->toDateString()
+                : null;
+            unset($cart['opsi_waktu_dadakan'], $cart['jam_dadakan']);
+
+            foreach ($cart['items'] as $index => &$item) {
+                if (isset($itemsInput[$index])) {
+                    if ($item['is_paket']) {
+                        $item['kuantitas'] = 1;
+                    } else {
+                        $qty = max(1, min((int) $item['stok_maks'], (int) ($itemsInput[$index]['kuantitas'] ?? 1)));
+                        $item['kuantitas'] = $qty;
+                    }
+                    $item['waktu'] = $itemsInput[$index]['waktu'] ?? '12:00';
+                }
+            }
+            unset($item);
+        } else {
+            // Pesanan manual / dadakan / Flash Sale: dikerjakan hari ini, tanpa tgl_mulai & tgl_selesai pilihan
+            $opsiWaktu = (string) ($validated['opsi_waktu_dadakan'] ?? 'sekarang');
+            $resolvedJam = match ($opsiWaktu) {
+                '2_jam' => $nowWib->copy()->addHours(2)->format('H:i'),
+                '3_jam' => $nowWib->copy()->addHours(3)->format('H:i'),
+                'custom' => $validated['jam_dadakan'] ?? $nowWib->format('H:i'),
+                default => $nowWib->format('H:i'),
+            };
+
+            $cart['tgl_mulai'] = $nowWib->toDateString();
+            $cart['tgl_selesai'] = null;
+            $cart['opsi_waktu_dadakan'] = $opsiWaktu;
+            $cart['jam_dadakan'] = $resolvedJam;
+
+            foreach ($cart['items'] as $index => &$item) {
+                if (isset($itemsInput[$index])) {
+                    if ($item['is_paket']) {
+                        $item['kuantitas'] = 1;
+                    } else {
+                        $qty = max(1, min((int) $item['stok_maks'], (int) ($itemsInput[$index]['kuantitas'] ?? 1)));
+                        $item['kuantitas'] = $qty;
+                    }
+                }
+                $item['waktu'] = $itemsInput[$index]['waktu'] ?? $resolvedJam;
+            }
+            unset($item);
+        }
 
         session(['cart' => $cart]);
+        session()->save();
 
         return redirect()->route('pelanggan.checkout');
     }
@@ -361,6 +554,24 @@ class PesananController extends Controller
                 if ($tglMulaiCheck < $tomorrow || $jadwalCheck < $tomorrow) {
                     return back()->with('error', 'Pemesanan dari Meal Plan hanya dapat dijadwalkan minimal untuk esok hari (H+1).');
                 }
+            } else {
+                // Pesanan manual / dadakan / Flash Sale selalu diproses untuk hari ini
+                $nowWib = now('Asia/Jakarta');
+                $validated['tgl_mulai'] = $nowWib->toDateString();
+                $validated['tgl_selesai'] = null;
+                if (empty($validated['jadwal_pengiriman'])) {
+                    $cart = session('cart', []);
+                    $opsiWaktu = (string) ($cart['opsi_waktu_dadakan'] ?? 'sekarang');
+                    $jadwalCarbon = match ($opsiWaktu) {
+                        '2_jam' => $nowWib->copy()->addHours(2),
+                        '3_jam' => $nowWib->copy()->addHours(3),
+                        'custom' => ! empty($cart['jam_dadakan'])
+                            ? Carbon::parse($nowWib->toDateString() . ' ' . $cart['jam_dadakan'], 'Asia/Jakarta')
+                            : $nowWib->copy(),
+                        default => $nowWib->copy(),
+                    };
+                    $validated['jadwal_pengiriman'] = $jadwalCarbon->format('Y-m-d H:i:s');
+                }
             }
 
             // Karena pembayaran disimulasikan lunas setelah jeda 5 detik, status di-set ke 'persiapan'
@@ -400,7 +611,7 @@ class PesananController extends Controller
     }
 
     /**
-     * Menampilkan daftar pesanan masuk untuk UMKM (tahap persiapan, masak, siap diambil).
+     * Menampilkan daftar pesanan masuk, pengajuan pembatalan, dan histori pesanan UMKM.
      */
     public function pesananMasuk(): View
     {
@@ -411,15 +622,17 @@ class PesananController extends Controller
             $umkm = Umkm::first();
         }
 
-        $query = Pesanan::with(['user', 'detailPesanan.menu'])
+        $activeQuery = Pesanan::with(['user.profilKesehatan', 'detailPesanan.menu'])
             ->whereIn('status_pesanan', ['persiapan', 'masak', 'siap diambil'])
             ->orderBy('id_pesanan', 'desc');
 
         if ($umkm) {
-            $query->where('id_umkm', $umkm->id_umkm);
+            $activeQuery->where('id_umkm', $umkm->id_umkm);
         }
 
-        $pesanan = $query->get()->map(function (Pesanan $order): array {
+        $activeOrders = $activeQuery->get();
+
+        $pesanan = $activeOrders->map(function (Pesanan $order): array {
             $jadwal = $order->jadwal_pengiriman
                 ? Carbon::parse($order->jadwal_pengiriman)->timezone('Asia/Jakarta')->translatedFormat('d M, H:i') . ' WIB'
                 : ($order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->timezone('Asia/Jakarta')->translatedFormat('d M Y') : '-');
@@ -432,7 +645,10 @@ class PesananController extends Controller
                 'jadwal'            => $jadwal,
                 'metode_pembayaran' => strtoupper((string) ($order->metode_pembayaran ?? '-')),
                 'total_pembayaran'  => (float) ($order->total_pembayaran ?? 0),
-                'catatan'           => trim((string) ($order->catatan ?? '')),
+                'catatan'           => $order->getDisplayNote(),
+                'preferensi'        => $order->user?->profilKesehatan?->getPreferenceBadges() ?? [],
+                'is_pending_cancel' => $order->isPendingCancellation(),
+                'alasan_pembatalan' => $order->getEffectiveCancellationReason(),
                 'items'             => $order->detailPesanan->map(fn ($detail): array => [
                     'kuantitas' => $detail->kuantitas,
                     'nama'      => $detail->menu->nama_makanan ?? 'Menu Katering',
@@ -441,7 +657,82 @@ class PesananController extends Controller
             ];
         });
 
-        return view('umkm.manajemen_pesanan', compact('pesanan'));
+        $cancellationRequests = $activeOrders
+            ->filter(fn (Pesanan $order): bool => $order->isPendingCancellation())
+            ->map(function (Pesanan $order): array {
+                $firstDetail = $order->detailPesanan->first();
+                $menuName = $firstDetail?->menu?->nama_makanan ?? 'Menu Katering';
+                $extraCount = max(0, $order->detailPesanan->count() - 1);
+                if ($extraCount > 0) {
+                    $menuName .= " (+{$extraCount} menu lainnya)";
+                }
+
+                return [
+                    'id_pesanan'        => $order->id_pesanan,
+                    'nama_pelanggan'    => $order->user->nama_lengkap ?? 'Pelanggan',
+                    'menu_summary'      => $menuName,
+                    'total_pembayaran'  => (float) ($order->total_pembayaran ?? 0),
+                    'alasan_pembatalan' => $order->getEffectiveCancellationReason() ?: 'Dibatalkan oleh pelanggan',
+                    'tgl_mulai'         => $order->tgl_mulai
+                        ? Carbon::parse($order->tgl_mulai)->locale('id')->translatedFormat('d M Y')
+                        : '-',
+                ];
+            })
+            ->values();
+
+        $historyQuery = Pesanan::with(['user', 'detailPesanan.menu', 'ulasan'])
+            ->whereIn('status_pesanan', ['selesai', 'dibatalkan'])
+            ->orderBy('id_pesanan', 'desc');
+
+        if ($umkm) {
+            $historyQuery->where('id_umkm', $umkm->id_umkm);
+        }
+
+        $riwayatPesanan = $historyQuery->get()->map(function (Pesanan $order): array {
+            $firstDetail = $order->detailPesanan->first();
+            $menuSummary = $firstDetail?->menu?->nama_makanan ?? 'Menu Katering';
+            $extraCount = max(0, $order->detailPesanan->count() - 1);
+            if ($extraCount > 0) {
+                $menuSummary .= " (+{$extraCount} menu lainnya)";
+            }
+
+            $jadwal = $order->jadwal_pengiriman
+                ? Carbon::parse($order->jadwal_pengiriman)->timezone('Asia/Jakarta')->translatedFormat('d M Y, H:i') . ' WIB'
+                : ($order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->locale('id')->translatedFormat('d M Y') : '-');
+
+            $tanggal = $order->waktu_pembayaran
+                ? Carbon::parse($order->waktu_pembayaran)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y')
+                : ($order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->locale('id')->translatedFormat('d M Y') : '-');
+
+            $ulasan = $order->ulasan;
+
+            return [
+                'id_pesanan'        => $order->id_pesanan,
+                'menu_summary'      => $menuSummary,
+                'nama_pelanggan'    => $order->user->nama_lengkap ?? 'Pelanggan',
+                'email_pelanggan'   => $order->user->email ?? '-',
+                'tanggal'           => $tanggal,
+                'jadwal'            => $jadwal,
+                'total_pembayaran'  => (float) ($order->total_pembayaran ?? 0),
+                'status_pesanan'    => strtolower((string) $order->status_pesanan),
+                'metode_pengiriman' => $order->metode_pengiriman ?? '-',
+                'metode_pembayaran' => strtoupper((string) ($order->metode_pembayaran ?? '-')),
+                'catatan'           => $order->getDisplayNote(),
+                'alasan_pembatalan' => $order->getEffectiveCancellationReason(),
+                'rating'            => $ulasan?->rating ? (int) $ulasan->rating : null,
+                'ulasan'            => $ulasan?->ulasan,
+                'foto_ulasan'       => $ulasan?->foto_ulasan
+                    ? MediaStorageService::resolveUrl($ulasan->foto_ulasan)
+                    : null,
+                'items'             => $order->detailPesanan->map(fn ($detail): array => [
+                    'kuantitas' => (int) $detail->kuantitas,
+                    'nama'      => $detail->menu->nama_makanan ?? 'Menu Katering',
+                    'waktu'     => $detail->waktu ? substr((string) $detail->waktu, 0, 5) : null,
+                ])->values()->all(),
+            ];
+        })->values();
+
+        return view('umkm.manajemen_pesanan', compact('pesanan', 'cancellationRequests', 'riwayatPesanan'));
     }
 
     /**
@@ -485,7 +776,19 @@ class PesananController extends Controller
             $rawStatus = 'siap diambil';
         }
 
-        $allowedStatuses = ['persiapan', 'masak', 'siap diambil', 'selesai', 'dibatalkan'];
+        $allowedStatuses = ['persiapan', 'masak', 'siap diambil', 'dibatalkan'];
+        if ($rawStatus === 'selesai') {
+            $msg = 'Konfirmasi pesanan selesai dilakukan oleh pelanggan setelah pesanan diterima.';
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                ], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
+
         if (! in_array($rawStatus, $allowedStatuses, true)) {
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
@@ -506,6 +809,19 @@ class PesananController extends Controller
         }
 
         $pesanan = $query->firstOrFail();
+
+        if ($pesanan->isPendingCancellation() && $rawStatus !== 'dibatalkan') {
+            $msg = 'Pesanan ini sedang diajukan pembatalan oleh pelanggan. Harap konfirmasi pembatalan terlebih dahulu.';
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                ], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
+
         $pesanan->update([
             'status_pesanan' => $rawStatus,
         ]);
@@ -521,6 +837,37 @@ class PesananController extends Controller
         return redirect()
             ->route('umkm.pesanan')
             ->with('success', "Status pesanan #{$pesanan->id_pesanan} diubah menjadi {$rawStatus}.");
+    }
+
+    /**
+     * Pelanggan mengonfirmasi bahwa pesanan berstatus 'siap diambil' sudah diterima dan selesai.
+     */
+    public function konfirmasiSelesai(int|string $id_pesanan): RedirectResponse
+    {
+        $userId = Auth::id();
+        if (! $userId) {
+            return redirect()->route('login_page');
+        }
+
+        $pesanan = Pesanan::where('id_user', $userId)
+            ->where('id_pesanan', $id_pesanan)
+            ->firstOrFail();
+
+        if ($pesanan->isPendingCancellation()) {
+            return back()->with('error', 'Pesanan ini sedang menunggu konfirmasi pembatalan dari UMKM.');
+        }
+
+        if (strtolower((string) $pesanan->status_pesanan) !== 'siap diambil') {
+            return back()->with('error', 'Pesanan hanya dapat dikonfirmasi selesai setelah berstatus Siap Diambil.');
+        }
+
+        $pesanan->update([
+            'status_pesanan' => 'selesai',
+        ]);
+
+        return redirect()
+            ->back()
+            ->with('success', "Pesanan #P2E-{$pesanan->id_pesanan} telah dikonfirmasi selesai dan masuk ke Riwayat Pesanan.");
     }
 
     /**
@@ -545,9 +892,10 @@ class PesananController extends Controller
             ->orderBy('id_pesanan', 'desc')
             ->get();
 
-        // Cari pesanan aktif hari ini atau yang terjadwal ke depan (termasuk pesanan Meal Plan untuk besok)
+        // Cari pesanan aktif hari ini atau yang terjadwal ke depan (tidak termasuk pesanan selesai atau dibatalkan)
         $upcomingOrTodayOrders = $allOrders->filter(function (Pesanan $order) use ($todayStr): bool {
-            if (strtolower((string) $order->status_pesanan) === 'dibatalkan') {
+            $statusLower = strtolower((string) $order->status_pesanan);
+            if (in_array($statusLower, ['selesai', 'dibatalkan'], true)) {
                 return false;
             }
             $mulai = $order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->toDateString() : null;
@@ -557,13 +905,13 @@ class PesananController extends Controller
         });
 
         $todayOrder = $upcomingOrTodayOrders->first(function (Pesanan $o) use ($todayStr): bool {
-            $statusLower = strtolower((string) $o->status_pesanan);
             $mulai = $o->tgl_mulai ? Carbon::parse($o->tgl_mulai)->toDateString() : null;
 
-            return $statusLower !== 'selesai' && $mulai !== null && $mulai <= $todayStr;
+            return $mulai !== null && $mulai <= $todayStr;
         })
-            ?? $upcomingOrTodayOrders->first(fn (Pesanan $o): bool => strtolower((string) $o->status_pesanan) !== 'selesai')
             ?? $upcomingOrTodayOrders->first();
+
+        $umkmCancelledNotices = app(OrderService::class)->getUmkmCancelledNoticesForUser($userId);
 
         $subscriptionStatus = 'empty';
         $activeOrder = null;
@@ -577,102 +925,14 @@ class PesananController extends Controller
                 $subscriptionStatus = 'holiday';
             } else {
                 $subscriptionStatus = 'active';
-                $firstDetail = $todayOrder->detailPesanan->first();
-                $firstMenu = $firstDetail?->menu;
-
-                $jamTiba = $firstDetail?->waktu
-                    ? substr((string) $firstDetail->waktu, 0, 5)
-                    : ($todayOrder->jadwal_pengiriman ? Carbon::parse($todayOrder->jadwal_pengiriman)->format('H:i') : '12:00');
-
-                $statusLower = strtolower((string) $todayOrder->status_pesanan);
-                $progressStep = match ($statusLower) {
-                    'masak' => 2,
-                    'siap diambil', 'selesai' => 3,
-                    default => 1,
-                };
-                $progressLabel = match ($statusLower) {
-                    'menunggu pembayaran' => 'Menunggu Pembayaran',
-                    'persiapan' => 'Sedang Disiapkan',
-                    'masak' => 'Sedang Dimasak',
-                    'siap diambil' => 'Siap Diambil',
-                    'selesai' => 'Pesanan Selesai',
-                    default => ucfirst($statusLower),
-                };
-
-                $fotoUrl = Menu::resolveFotoUrl(
-                    $firstMenu?->foto_menu,
-                    'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=400&q=80'
-                );
-
-                $extraCount = max(0, $todayOrder->detailPesanan->count() - 1);
-                $portionDetail = ($firstDetail?->kuantitas ?? 1) . 'x Porsi';
-                if ($extraCount > 0) {
-                    $portionDetail .= " (+{$extraCount} menu lainnya)";
-                }
-
-                // Cek kelayakan pembatalan:
-                // 1) Harus berasal dari Meal Plan (bukan checkout dadakan / Flash Sale)
-                // 2) Maksimal 6 jam setelah pembayaran berhasil
-                $isMealPlanOrder = ! is_null($todayOrder->id_plan);
-                $isFlashSaleOrder = $todayOrder->detailPesanan->contains(function ($detail): bool {
-                    return ! is_null($detail->id_flash_sale);
-                });
-                $paidAt = $todayOrder->waktu_pembayaran ?? $todayOrder->tgl_mulai;
-                $cancelDeadline = $paidAt
-                    ? Carbon::parse($paidAt)->timezone('Asia/Jakarta')->addHours(6)
-                    : null;
-                $within6Hours = $cancelDeadline ? $nowWib->lte($cancelDeadline) : false;
-                $isFinalStatus = in_array($statusLower, ['selesai', 'dibatalkan'], true);
-
-                $canCancel = $isMealPlanOrder && ! $isFlashSaleOrder && ! $isFinalStatus && $within6Hours;
-                $cancelDisabledReason = null;
-                if (! $isMealPlanOrder || $isFlashSaleOrder) {
-                    $cancelDisabledReason = 'Pesanan dadakan (Flash Sale / pemesanan biasa) tidak dapat dibatalkan.';
-                } elseif ($isFinalStatus) {
-                    $cancelDisabledReason = 'Pesanan yang sudah selesai tidak dapat dibatalkan.';
-                } elseif (! $within6Hours) {
-                    $cancelDisabledReason = 'Batas waktu pembatalan (6 jam setelah pembayaran) telah berakhir.';
-                }
-
-                $mulaiDate = $todayOrder->tgl_mulai ? Carbon::parse($todayOrder->tgl_mulai)->toDateString() : $todayStr;
-                $isForTomorrowOrLater = $mulaiDate > $todayStr;
-                $scheduleDatePrefix = $isForTomorrowOrLater
-                    ? Carbon::parse($mulaiDate)->locale('id')->translatedFormat('d M Y')
-                    : 'Hari Ini';
-
-                $activeOrder = [
-                    'id_pesanan'             => $todayOrder->id_pesanan,
-                    'schedule_label'         => "{$scheduleDatePrefix} • Tiba {$jamTiba} WIB",
-                    'mitra_name'             => $todayOrder->umkm->nama_vendor ?? 'Mitra Plan2Eat',
-                    'menu_name'              => $firstMenu?->nama_makanan ?? 'Menu Katering',
-                    'portion_detail'         => $portionDetail,
-                    'badge_text'             => $isMealPlanOrder ? 'Pesanan Meal Plan' : ($isFlashSaleOrder ? 'Flash Sale' : 'Pesanan Hari Ini'),
-                    'image'                  => $fotoUrl,
-                    'progress_step'          => $progressStep,
-                    'progress_label'         => $progressLabel,
-                    'detail_url'             => route('pelanggan.pesanan-detail', $todayOrder->id_pesanan),
-                    'can_cancel'             => $canCancel,
-                    'cancel_disabled_reason' => $cancelDisabledReason,
-                    'cancel_deadline_text'   => $canCancel && $cancelDeadline
-                        ? 'Dapat dibatalkan s/d ' . $cancelDeadline->format('d M Y, H:i') . ' WIB'
-                        : null,
-                ];
+                $activeOrder = $this->buildCustomerOrderCardData($todayOrder, $nowWib, $todayStr);
             }
         } else {
-            // Jika tidak ada pesanan aktif, cek apakah pesanan terbaru dibatalkan (untuk ditampilkan di card status)
+            // Tampilkan card pembatalan jika baru dibatalkan via session ATAU dibatalkan langsung oleh UMKM
             $refundSession = session('refund_dialog');
             $recentCancelled = ! empty($refundSession['id_pesanan'])
                 ? $allOrders->firstWhere('id_pesanan', $refundSession['id_pesanan'])
-                : $allOrders->first(function (Pesanan $o) use ($todayStr): bool {
-                    if (strtolower((string) $o->status_pesanan) !== 'dibatalkan') {
-                        return false;
-                    }
-                    $selesai = $o->tgl_selesai
-                        ? Carbon::parse($o->tgl_selesai)->toDateString()
-                        : ($o->tgl_mulai ? Carbon::parse($o->tgl_mulai)->toDateString() : null);
-
-                    return $selesai !== null && $selesai >= $todayStr;
-                });
+                : null;
 
             if ($recentCancelled) {
                 $subscriptionStatus = 'cancelled';
@@ -696,12 +956,15 @@ class PesananController extends Controller
                     'portion_detail' => $portionDetail,
                     'image'          => $fotoUrl,
                     'total'          => (float) $recentCancelled->total_pembayaran,
-                    'catatan'        => $recentCancelled->catatan ?: 'Dibatalkan oleh pelanggan',
+                    'catatan'        => $recentCancelled->getEffectiveCancellationReason() ?: ($recentCancelled->catatan ?: 'Dibatalkan oleh pelanggan'),
                     'tgl_mulai'      => $recentCancelled->tgl_mulai
                         ? Carbon::parse($recentCancelled->tgl_mulai)->locale('id')->translatedFormat('d M Y')
                         : '-',
                     'detail_url'     => route('pelanggan.pesanan-detail', $recentCancelled->id_pesanan),
                 ];
+            } elseif (! empty($umkmCancelledNotices)) {
+                $subscriptionStatus = 'cancelled';
+                $cancelledOrder = $umkmCancelledNotices[0];
             }
         }
 
@@ -786,16 +1049,143 @@ class PesananController extends Controller
         }
 
         $riwayatPesanan = $allOrders;
+        $riwayatCards = $allOrders->mapWithKeys(fn (Pesanan $ord): array => [
+            $ord->id_pesanan => $this->buildCustomerOrderCardData($ord, $nowWib, $todayStr),
+        ])->all();
         $userSaldo = (float) (Auth::user()?->saldo ?? 0);
 
         return view('pelanggan.langganan', compact(
             'subscriptionStatus',
             'activeOrder',
             'cancelledOrder',
+            'umkmCancelledNotices',
             'days',
             'riwayatPesanan',
+            'riwayatCards',
             'userSaldo'
         ));
+    }
+
+    /**
+     * Menyusun struktur data kartu pesanan pelanggan untuk status aktif maupun modal Tinjau riwayat.
+     *
+     * @return array{
+     *   id_pesanan: int|string,
+     *   schedule_label: string,
+     *   mitra_name: string,
+     *   menu_name: string,
+     *   portion_detail: string,
+     *   badge_text: string,
+     *   image: string,
+     *   progress_step: int,
+     *   progress_label: string,
+     *   status_lower: string,
+     *   is_pending_cancel: bool,
+     *   cancel_reason: ?string,
+     *   total_pembayaran: float,
+     *   metode_pengiriman: string,
+     *   detail_url: string,
+     *   cancel_url: string,
+     *   can_cancel: bool,
+     *   cancel_disabled_reason: ?string,
+     *   cancel_deadline_text: ?string
+     * }
+     */
+    private function buildCustomerOrderCardData(Pesanan $order, Carbon $nowWib, string $todayStr): array
+    {
+        $firstDetail = $order->detailPesanan->first();
+        $firstMenu = $firstDetail?->menu;
+
+        $jamTiba = $firstDetail?->waktu
+            ? substr((string) $firstDetail->waktu, 0, 5)
+            : ($order->jadwal_pengiriman ? Carbon::parse($order->jadwal_pengiriman)->timezone('Asia/Jakarta')->format('H:i') : '12:00');
+
+        $statusLower = strtolower((string) $order->status_pesanan);
+        $isPendingCancel = $order->isPendingCancellation();
+
+        $progressStep = match ($statusLower) {
+            'masak' => 2,
+            'siap diambil', 'selesai' => 3,
+            'dibatalkan' => 0,
+            default => 1,
+        };
+        $progressLabel = match (true) {
+            $isPendingCancel => 'Menunggu Konfirmasi Pembatalan',
+            $statusLower === 'menunggu pembayaran' => 'Menunggu Pembayaran',
+            $statusLower === 'persiapan' => 'Sedang Disiapkan',
+            $statusLower === 'masak' => 'Sedang Dimasak',
+            $statusLower === 'siap diambil' => 'Siap Diambil',
+            $statusLower === 'selesai' => 'Pesanan Selesai',
+            $statusLower === 'dibatalkan' => 'Pesanan Dibatalkan',
+            default => ucfirst($statusLower),
+        };
+
+        $fotoUrl = Menu::resolveFotoUrl(
+            $firstMenu?->foto_menu,
+            'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=400&q=80'
+        );
+
+        $extraCount = max(0, $order->detailPesanan->count() - 1);
+        $portionDetail = ($firstDetail?->kuantitas ?? 1) . 'x Porsi';
+        if ($extraCount > 0) {
+            $portionDetail .= " (+{$extraCount} menu lainnya)";
+        }
+
+        $isMealPlanOrder = ! is_null($order->id_plan);
+        $isFlashSaleOrder = $order->detailPesanan->contains(function ($detail): bool {
+            return ! is_null($detail->id_flash_sale);
+        });
+        $paidAt = $order->waktu_pembayaran ?? $order->tgl_mulai;
+        $cancelDeadline = $paidAt
+            ? Carbon::parse($paidAt)->timezone('Asia/Jakarta')->addHours(6)
+            : null;
+        $within6Hours = $cancelDeadline ? $nowWib->lte($cancelDeadline) : false;
+        $isFinalStatus = in_array($statusLower, ['selesai', 'dibatalkan'], true);
+
+        $canCancel = $isMealPlanOrder && ! $isFlashSaleOrder && ! $isFinalStatus && ! $isPendingCancel && $within6Hours;
+        $cancelDisabledReason = null;
+        if ($isPendingCancel) {
+            $cancelDisabledReason = 'Pengajuan pembatalan sedang menunggu konfirmasi UMKM.';
+        } elseif (! $isMealPlanOrder || $isFlashSaleOrder) {
+            $cancelDisabledReason = 'Pesanan dadakan (Flash Sale / pemesanan biasa) tidak dapat dibatalkan.';
+        } elseif ($statusLower === 'dibatalkan') {
+            $cancelDisabledReason = 'Pesanan ini sudah dibatalkan.';
+        } elseif ($isFinalStatus) {
+            $cancelDisabledReason = 'Pesanan yang sudah selesai tidak dapat dibatalkan.';
+        } elseif (! $within6Hours) {
+            $cancelDisabledReason = 'Batas waktu pembatalan (6 jam setelah pembayaran) telah berakhir.';
+        }
+
+        $mulaiDate = $order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->toDateString() : $todayStr;
+        $scheduleDatePrefix = $mulaiDate === $todayStr
+            ? 'Hari Ini'
+            : Carbon::parse($mulaiDate)->locale('id')->translatedFormat('d M Y');
+
+        return [
+            'id_pesanan'             => $order->id_pesanan,
+            'schedule_label'         => "{$scheduleDatePrefix} • Tiba {$jamTiba} WIB",
+            'mitra_name'             => $order->umkm->nama_vendor ?? 'Mitra Plan2Eat',
+            'menu_name'              => $firstMenu?->nama_makanan ?? 'Menu Katering',
+            'portion_detail'         => $portionDetail,
+            'badge_text'             => $isMealPlanOrder ? 'Pesanan Meal Plan' : ($isFlashSaleOrder ? 'Flash Sale' : 'Pesanan Hari Ini'),
+            'image'                  => $fotoUrl,
+            'progress_step'          => $progressStep,
+            'progress_label'         => $progressLabel,
+            'status_lower'           => $statusLower,
+            'is_pending_cancel'      => $isPendingCancel,
+            'cancel_reason'          => $order->getEffectiveCancellationReason(),
+            'total_pembayaran'       => (float) $order->total_pembayaran,
+            'metode_pengiriman'      => (string) ($order->metode_pengiriman ?? 'Diambil'),
+            'detail_url'             => route('pelanggan.pesanan-detail', $order->id_pesanan),
+            'cancel_url'             => route('pelanggan.pesanan-batal', $order->id_pesanan),
+            'complete_url'           => route('pelanggan.pesanan-selesai', $order->id_pesanan),
+            'can_confirm_complete'   => ($statusLower === 'siap diambil' && ! $isPendingCancel),
+            'can_cancel'             => $canCancel,
+            'cancel_disabled_reason' => $cancelDisabledReason,
+            'cancel_deadline_text'   => $canCancel && $cancelDeadline
+                ? 'Dapat dibatalkan s/d ' . $cancelDeadline->format('d M Y, H:i') . ' WIB'
+                : null,
+        ];
     }
 
     /**

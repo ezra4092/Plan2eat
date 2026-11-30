@@ -118,6 +118,7 @@ Route::middleware(['auth'])->group(function (): void {
         Route::get('/pelanggan/pesanan/{id_pesanan}', [PesananController::class, 'show'])->name('pelanggan.pesanan-detail');
         Route::post('/pelanggan/pesanan/{id_pesanan}/pesan-lagi', [PesananController::class, 'pesanLagi'])->name('pelanggan.pesanan-reorder');
         Route::post('/pelanggan/pesanan/{id_pesanan}/batal', [PembatalanController::class, 'batal'])->name('pelanggan.pesanan-batal');
+        Route::post('/pelanggan/pesanan/{id_pesanan}/selesai', [PesananController::class, 'konfirmasiSelesai'])->name('pelanggan.pesanan-selesai');
         Route::post('/pelanggan/meal-plan/{id_plan}/checkout', [PesananController::class, 'checkoutMealPlan'])->name('pelanggan.meal_plan-checkout');
 
         // --- Ulasan & Rating (Pelanggan) ---
@@ -165,6 +166,8 @@ Route::middleware(['auth'])->group(function (): void {
         Route::get('/umkm/pesanan', [PesananController::class, 'pesananMasuk'])->name('umkm.pesanan');
         Route::get('/umkm/pesanan/{id_pesanan}', [PesananController::class, 'detailPesananMasuk'])->name('umkm.pesanan-detail');
         Route::put('/umkm/pesanan/{id_pesanan}/status', [PesananController::class, 'updateStatus'])->name('umkm.pesanan-status');
+        Route::post('/umkm/pesanan/{id_pesanan}/batalkan', [PembatalanController::class, 'batalDariUmkm'])->name('umkm.pesanan-batal');
+        Route::post('/umkm/pesanan/{id_pesanan}/pembatalan/konfirmasi', [PembatalanController::class, 'konfirmasiUmkm'])->name('umkm.pesanan-batal-konfirmasi');
 
         // --- Laporan Keuangan UMKM ---
         Route::get('/umkm/laporan-keuangan', [LaporanKeuanganController::class, 'index'])->name('umkm.laporan_keuangan');

@@ -42,14 +42,14 @@
                     <line x1="12" y1="16" x2="12.01" y2="16"/>
                 </svg>
                 <p>
-                    <strong>Apakah kamu yakin?</strong> Dana pembayaran akan otomatis dikembalikan (refund) ke <strong>Saldo Akun Plan2Eat</strong> Anda.
+                    <strong>Apakah kamu yakin?</strong> Pengajuan pembatalan akan dikirim ke UMKM. Setelah dikonfirmasi UMKM, dana pembayaran akan otomatis dikembalikan (refund) ke <strong>Saldo Akun Plan2Eat</strong> Anda.
                     <span id="btlDeadlineHint" style="display: block; margin-top: 3px; color: #16442B; font-weight: 600;"></span>
                 </p>
             </div>
 
             <div class="btl-modal-actions">
                 <button type="button" class="btl-btn-no" onclick="closeCancelModal()">Tidak, Kembali</button>
-                <button type="submit" class="btl-btn-yes">Ya, Batalkan</button>
+                <button type="submit" class="btl-btn-yes">Ya, Ajukan Pembatalan</button>
             </div>
         </form>
     </div>

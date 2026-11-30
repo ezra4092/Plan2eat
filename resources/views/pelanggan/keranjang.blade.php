@@ -3,451 +3,6 @@
 @section('title', 'Keranjang Pesanan - Plan2Eat')
 @section('page_badge', 'Keranjang')
 
-@push('styles')
-<style>
-  .cart-page-wrap {
-    max-width: 860px;
-    margin: 0 auto;
-    padding: 10px 16px 40px;
-    font-family: var(--font-inter, sans-serif);
-  }
-
-  /* Step Wizard */
-  .cart-steps-bar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin-bottom: 24px;
-  }
-  .cart-step-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #9CA3AF;
-  }
-  .cart-step-item.is-active {
-    color: #16442B;
-    font-weight: 700;
-  }
-  .cart-step-circle {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #E5E7EB;
-    color: #6B7280;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    font-weight: 700;
-  }
-  .cart-step-item.is-active .cart-step-circle {
-    background: #16442B;
-    color: #FFFFFF;
-  }
-  .cart-step-sep {
-    width: 32px;
-    height: 2px;
-    background: #E5E7EB;
-  }
-
-  /* Flash Alerts */
-  .cart-alert {
-    padding: 12px 16px;
-    border-radius: 12px;
-    font-size: 13.5px;
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .cart-alert-success {
-    background: #ECFDF5;
-    color: #065F46;
-    border: 1px solid #A7F3D0;
-  }
-  .cart-alert-danger {
-    background: #FEF2F2;
-    color: #991B1B;
-    border: 1px solid #FECACA;
-  }
-
-  /* Common Card */
-  .cart-card {
-    background: #FFFFFF;
-    border-radius: 20px;
-    border: 1px solid #E5E7EB;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
-    padding: 20px;
-    margin-bottom: 18px;
-  }
-
-  /* Header UMKM Card */
-  .cart-umkm-box {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .cart-umkm-info h2 {
-    font-size: 17px;
-    font-weight: 800;
-    color: #1F2937;
-    margin: 2px 0 4px;
-    font-family: 'Plus Jakarta Sans', sans-serif;
-  }
-  .cart-umkm-info p {
-    font-size: 12px;
-    color: #6B7280;
-    margin: 0;
-  }
-  .cart-umkm-badge {
-    background: #E8F5E9;
-    color: #16442B;
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 700;
-  }
-
-  /* Item Cards */
-  .cart-item-card {
-    background: #FAFAFA;
-    border: 1px solid #E5E7EB;
-    border-radius: 16px;
-    padding: 18px;
-    margin-bottom: 14px;
-    transition: all 0.2s ease;
-  }
-  .cart-item-card:hover {
-    border-color: #10B981;
-    background: #FFFFFF;
-    box-shadow: 0 4px 12px rgba(22, 68, 43, 0.05);
-  }
-
-  .cart-item-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-  .cart-item-title-group {
-    flex: 1;
-  }
-  .cart-badge-paket {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: #16442B;
-    color: #A7F3D0;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 3px 9px;
-    border-radius: 6px;
-    margin-bottom: 6px;
-  }
-  .cart-badge-satuan {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: #0D9488;
-    color: #CCFBF1;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 3px 9px;
-    border-radius: 6px;
-    margin-bottom: 6px;
-  }
-  .cart-badge-fs {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: #F59E0B;
-    color: #FFFFFF;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 3px 9px;
-    border-radius: 6px;
-    margin-bottom: 6px;
-  }
-
-  .cart-item-name {
-    font-size: 15px;
-    font-weight: 700;
-    color: #1F2937;
-    margin: 0 0 4px;
-  }
-  .cart-item-price {
-    font-size: 14px;
-    font-weight: 800;
-    color: #16442B;
-  }
-  .cart-btn-del {
-    background: #FEE2E2;
-    border: none;
-    color: #DC2626;
-    padding: 6px 12px;
-    border-radius: 8px;
-    font-size: 11.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.2s;
-  }
-  .cart-btn-del:hover {
-    background: #FCA5A5;
-  }
-
-  /* Condition Notices */
-  .cart-condition-notice {
-    background: #F0FDF4;
-    border-left: 3px solid #10B981;
-    padding: 8px 12px;
-    border-radius: 6px;
-    font-size: 12px;
-    color: #166534;
-    margin-bottom: 14px;
-  }
-  .cart-condition-notice.is-satuan {
-    background: #F0FDFA;
-    border-left-color: #0D9488;
-    color: #115E59;
-  }
-
-  /* Controls Grid */
-  .cart-item-controls {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    align-items: flex-end;
-  }
-  @media (max-width: 640px) {
-    .cart-item-controls {
-      grid-template-columns: 1fr;
-      gap: 12px;
-    }
-  }
-
-  .cart-field-group {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .cart-field-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: #374151;
-  }
-
-  /* Quantity Stepper (Menu Satuan) */
-  .cart-qty-stepper {
-    display: inline-flex;
-    align-items: center;
-    border: 1px solid #D1D5DB;
-    border-radius: 10px;
-    overflow: hidden;
-    background: #FFFFFF;
-    width: fit-content;
-  }
-  .cart-stepper-btn {
-    width: 36px;
-    height: 36px;
-    border: none;
-    background: #F3F4F6;
-    color: #374151;
-    font-weight: 700;
-    font-size: 16px;
-    cursor: pointer;
-    transition: background 0.15s;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .cart-stepper-btn:hover {
-    background: #E5E7EB;
-  }
-  .cart-stepper-input {
-    width: 50px;
-    height: 36px;
-    border: none;
-    text-align: center;
-    font-size: 14px;
-    font-weight: 700;
-    color: #111827;
-    outline: none;
-  }
-
-  /* Time Picker Control */
-  .cart-time-input-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .cart-time-input {
-    padding: 8px 12px;
-    border: 1px solid #D1D5DB;
-    border-radius: 10px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: #16442B;
-    background: #FFFFFF;
-    outline: none;
-    min-width: 110px;
-  }
-  .cart-time-input:focus {
-    border-color: #10B981;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
-  }
-  .cart-time-presets {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  .cart-preset-btn {
-    background: #E5E7EB;
-    border: none;
-    border-radius: 6px;
-    padding: 4px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #374151;
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .cart-preset-btn:hover {
-    background: #16442B;
-    color: #FFFFFF;
-  }
-
-  /* Date Range Row */
-  .cart-date-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    padding-top: 14px;
-    border-top: 1px solid #E5E7EB;
-  }
-  @media (max-width: 640px) {
-    .cart-date-row {
-      grid-template-columns: 1fr;
-    }
-  }
-  .cart-date-input {
-    width: 100%;
-    padding: 9px 12px;
-    border: 1px solid #D1D5DB;
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #374151;
-    background: #FFFFFF;
-    outline: none;
-  }
-
-  /* Companion Menus */
-  .cart-companion-wrap {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 10px;
-  }
-  .cart-companion-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 14px;
-    border-radius: 999px;
-    border: 1px dashed #10B981;
-    background: #F0FDF4;
-    color: #065F46;
-    font-size: 12px;
-    font-weight: 700;
-    text-decoration: none;
-    transition: all 0.2s;
-  }
-  .cart-companion-link:hover {
-    background: #16442B;
-    color: #FFFFFF;
-    border-style: solid;
-  }
-
-  /* Bottom Actions Bar */
-  .cart-actions-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-    margin-top: 24px;
-  }
-  .cart-btn-back {
-    padding: 11px 22px;
-    border-radius: 999px;
-    border: 1px solid #D1D5DB;
-    background: #FFFFFF;
-    color: #4B5563;
-    font-size: 13.5px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: all 0.2s;
-  }
-  .cart-btn-back:hover {
-    background: #F3F4F6;
-    color: #111827;
-  }
-  .cart-btn-checkout {
-    padding: 12px 28px;
-    border-radius: 999px;
-    border: none;
-    background: #16442B;
-    color: #FFFFFF;
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 4px 12px rgba(22, 68, 43, 0.25);
-    transition: all 0.2s;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .cart-btn-checkout:hover {
-    background: #0f301e;
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(22, 68, 43, 0.35);
-  }
-
-  /* Empty State */
-  .cart-empty-box {
-    text-align: center;
-    padding: 60px 20px;
-    background: #FFFFFF;
-    border-radius: 20px;
-    border: 1px solid #ECECEC;
-  }
-  .cart-empty-icon {
-    font-size: 48px;
-    color: #9CA3AF;
-    margin-bottom: 14px;
-  }
-  .cart-empty-box h3 {
-    font-size: 18px;
-    font-weight: 800;
-    color: #1F2937;
-    margin-bottom: 6px;
-  }
-  .cart-empty-box p {
-    font-size: 13px;
-    color: #6B7280;
-    margin-bottom: 20px;
-  }
-</style>
-@endpush
-
 @section('content')
 <div class="cart-page-wrap">
 
@@ -468,6 +23,34 @@
       <span>Selesai</span>
     </div>
   </div>
+
+  @if(session('success'))
+    <div class="cart-alert cart-alert-success">
+      <i class="fa-solid fa-circle-check"></i>
+      <span>{{ session('success') }}</span>
+    </div>
+  @endif
+
+  @if(session('error'))
+    <div class="cart-alert cart-alert-danger">
+      <i class="fa-solid fa-circle-exclamation"></i>
+      <span>{{ session('error') }}</span>
+    </div>
+  @endif
+
+  @if(session('deleted'))
+    <div class="cart-alert cart-alert-danger">
+      <i class="fa-solid fa-trash-can"></i>
+      <span>{{ session('deleted') }}</span>
+    </div>
+  @endif
+
+  @if($errors->any())
+    <div class="cart-alert cart-alert-danger">
+      <i class="fa-solid fa-circle-exclamation"></i>
+      <span>{{ $errors->first() }}</span>
+    </div>
+  @endif
 
   @if(empty($cart['items']))
     <div class="cart-empty-box">
@@ -508,16 +91,33 @@
           <span style="font-size: 12px; color: #6B7280;">Sesuaikan waktu pengantaran untuk setiap menu</span>
         </div>
 
-        @php $hasPaket = false; @endphp
+        @php
+          $isMealPlanCart = !empty($cart['id_plan']);
+          $nowWib = now('Asia/Jakarta');
+          $selectedDelivery = old('metode_pengiriman', $cart['metode_pengiriman'] ?? 'Diantar');
+          if ($selectedDelivery === 'Antar Kurir') {
+            $selectedDelivery = 'Diantar';
+          } elseif ($selectedDelivery === 'Ambil di Warung') {
+            $selectedDelivery = 'Ambil Sendiri';
+          }
+          $opsiWaktuDadakan = old('opsi_waktu_dadakan', $cart['opsi_waktu_dadakan'] ?? 'sekarang');
+          $jamNowWib = $nowWib->format('H:i');
+          $jamPlus2 = $nowWib->copy()->addHours(2)->format('H:i');
+          $jamPlus3 = $nowWib->copy()->addHours(3)->format('H:i');
+          $defaultJamDadakan = old('jam_dadakan', $cart['jam_dadakan'] ?? $jamNowWib);
+          $hasFlashSale = collect($cart['items'])->contains(fn ($i) => !empty($i['id_flash_sale']));
+        @endphp
 
         @foreach($cart['items'] as $index => $item)
-          @if($item['is_paket']) @php $hasPaket = true; @endphp @endif
-
           <div class="cart-item-card">
             <div class="cart-item-top">
               <div class="cart-item-title-group">
                 <!-- Badges -->
-                @if($item['is_paket'])
+                @if($isMealPlanCart)
+                  <span class="cart-badge-paket">
+                    <i class="fa-solid fa-calendar-check"></i> Item {{ $index + 1 }}: Meal Plan
+                  </span>
+                @elseif($item['is_paket'])
                   <span class="cart-badge-paket">
                     <i class="fa-solid fa-boxes-stacked"></i> Menu {{ $index + 1 }}: {{ $item['jenis_nama'] ?? 'Paket Catering' }}
                   </span>
@@ -554,12 +154,12 @@
             @if($item['is_paket'])
               <div class="cart-condition-notice">
                 <i class="fa-solid fa-circle-info"></i>
-                <strong>Menu Paket:</strong> Anda wajib mengatur jam makan/pengantaran untuk menu ini (misal Menu 1 jam 08:00, Menu 2 jam 17:00). Kuantitas otomatis dihitung 1 paket.
+                <strong>Menu Paket:</strong> Kuantitas otomatis dihitung 1 paket. Sesuaikan jam makan/pengantaran menu ini.
               </div>
             @else
               <div class="cart-condition-notice is-satuan">
                 <i class="fa-solid fa-circle-info"></i>
-                <strong>Menu Satuan:</strong> Silakan atur berapa porsi yang ingin Anda beli dan tentukan jam makan pengantarannya.
+                <strong>Menu Satuan:</strong> Silakan atur jumlah porsi dan jam penyajian/pengantaran.
               </div>
             @endif
 
@@ -593,7 +193,7 @@
                 </div>
               @endif
 
-              <!-- KEDUA KONDISI: Wajib Atur Jam Makan Setiap Menu -->
+              <!-- Jam Makan Item -->
               <div class="cart-field-group">
                 <label class="cart-field-label" for="waktu_{{ $index }}">
                   <i class="fa-regular fa-clock" style="color: #10B981;"></i> Jam Makan / Pengantaran (Menu {{ $index + 1 }})
@@ -602,15 +202,21 @@
                   <input type="time"
                     id="waktu_{{ $index }}"
                     name="items[{{ $index }}][waktu]"
-                    class="cart-time-input"
-                    value="{{ $item['waktu'] ?? ($index === 0 ? '08:00' : '17:00') }}"
+                    class="cart-time-input js-item-time"
+                    value="{{ $item['waktu'] ?? ($isMealPlanCart ? ($index === 0 ? '08:00' : '17:00') : $defaultJamDadakan) }}"
                     required>
 
                   <div class="cart-time-presets">
-                    <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '08:00')">08:00 (Pagi)</button>
-                    <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '12:00')">12:00 (Siang)</button>
-                    <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '17:00')">17:00 (Sore)</button>
-                    <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '19:00')">19:00 (Malam)</button>
+                    @if($isMealPlanCart)
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '08:00')">08:00 (Pagi)</button>
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '12:00')">12:00 (Siang)</button>
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '17:00')">17:00 (Sore)</button>
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '19:00')">19:00 (Malam)</button>
+                    @else
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '{{ $jamNowWib }}')">Sekarang</button>
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '{{ $jamPlus2 }}')">+2 Jam ({{ $jamPlus2 }})</button>
+                      <button type="button" class="cart-preset-btn" onclick="setTime('waktu_{{ $index }}', '{{ $jamPlus3 }}')">+3 Jam ({{ $jamPlus3 }})</button>
+                    @endif
                   </div>
                 </div>
               </div>
@@ -618,34 +224,86 @@
           </div>
         @endforeach
 
-        <!-- Pengaturan Jadwal Tanggal -->
-        @php
-          $isMealPlanCart = !empty($cart['id_plan']);
-          $minStartDate = $isMealPlanCart ? now('Asia/Jakarta')->addDay()->toDateString() : now('Asia/Jakarta')->toDateString();
-          $defaultStartDate = max($minStartDate, $cart['tgl_mulai'] ?? $minStartDate);
-        @endphp
-
-        @if($isMealPlanCart)
-          <div class="cart-condition-notice" style="margin-top: 14px;">
-            <i class="fa-solid fa-calendar-check"></i>
-            <strong>Pesanan Meal Plan:</strong> Jadwal pengantaran hanya dapat diatur minimal untuk esok hari (H+1). Pembatalan maksimal 6 jam setelah pembayaran berhasil.
-          </div>
-        @endif
-
-        <div class="cart-date-row">
-          <div>
-            <label for="tgl_mulai" class="cart-field-label">Tanggal Mulai Pengantaran{{ $isMealPlanCart ? ' (Min. Besok)' : '' }}</label>
-            <input type="date" id="tgl_mulai" name="tgl_mulai" class="cart-date-input"
-              value="{{ $defaultStartDate }}"
-              min="{{ $minStartDate }}" required>
+        <!-- Pengaturan Opsi Pengiriman & Jadwal Sesuai Mode Pemesanan -->
+        <div style="border-top: 1px solid #E5E7EB; padding-top: 16px; margin-top: 6px;">
+          <div class="cart-field-group" style="margin-bottom: 16px;">
+            <label for="metode_pengiriman" class="cart-field-label">
+              <i class="fa-solid fa-truck-fast" style="color: #10B981;"></i> Opsi Pengiriman / Pengambilan Makanan
+            </label>
+            <select id="metode_pengiriman" name="metode_pengiriman" class="cart-select-input" required>
+              <option value="Diantar" {{ $selectedDelivery === 'Diantar' ? 'selected' : '' }}>Diantar (Dikirim ke Alamat Anda)</option>
+              <option value="Ambil Sendiri" {{ $selectedDelivery === 'Ambil Sendiri' ? 'selected' : '' }}>Ambil Sendiri di Warung / Dapur (Self Pick-up)</option>
+            </select>
           </div>
 
-          @if($hasPaket || $isMealPlanCart)
-            <div>
-              <label for="tgl_selesai" class="cart-field-label">Tanggal Selesai Paket (Opsional)</label>
-              <input type="date" id="tgl_selesai" name="tgl_selesai" class="cart-date-input"
-                value="{{ $cart['tgl_selesai'] ?? now('Asia/Jakarta')->addDays(2)->toDateString() }}"
-                min="{{ $minStartDate }}">
+          @if($isMealPlanCart)
+            @php
+              $minStartDate = $nowWib->copy()->addDay()->toDateString();
+              $defaultStartDate = max($minStartDate, $cart['tgl_mulai'] ?? $minStartDate);
+              $defaultEndDate = max($defaultStartDate, $cart['tgl_selesai'] ?? $defaultStartDate);
+            @endphp
+            <div class="cart-condition-notice">
+              <i class="fa-solid fa-calendar-check"></i>
+              <strong>Pesanan Meal Plan (Wajib Min. H-1):</strong> Pengantaran/pengambilan dijadwalkan minimal untuk esok hari ({{ \Carbon\Carbon::parse($minStartDate)->locale('id')->translatedFormat('d M Y') }}). Dapat dibatalkan maksimal 6 jam setelah pembayaran berhasil.
+            </div>
+
+            <div class="cart-date-row">
+              <div>
+                <label for="tgl_mulai" class="cart-field-label">Tanggal Mulai Meal Plan (Min. Besok)</label>
+                <input type="date" id="tgl_mulai" name="tgl_mulai" class="cart-date-input"
+                  value="{{ old('tgl_mulai', $defaultStartDate) }}"
+                  min="{{ $minStartDate }}" required>
+              </div>
+
+              <div>
+                <label for="tgl_selesai" class="cart-field-label">Tanggal Selesai Meal Plan (Opsional)</label>
+                <input type="date" id="tgl_selesai" name="tgl_selesai" class="cart-date-input"
+                  value="{{ old('tgl_selesai', $defaultEndDate) }}"
+                  min="{{ $minStartDate }}">
+              </div>
+            </div>
+          @else
+            <div class="cart-condition-notice is-satuan">
+              <i class="fa-solid fa-bolt"></i>
+              <strong>{{ $hasFlashSale ? 'Pesanan Flash Sale / Langsung Hari Ini' : 'Pesanan Langsung (Hari Ini)' }}:</strong>
+              Pesanan diproses hari ini (<strong>{{ $nowWib->locale('id')->translatedFormat('d M Y') }}</strong>) segera setelah pembayaran berhasil — tanpa pengaturan tanggal mulai/selesai. Silakan pilih waktu penyajian hari ini.
+            </div>
+
+            <div class="cart-field-group">
+              <label class="cart-field-label">
+                <i class="fa-regular fa-clock" style="color: #10B981;"></i> Waktu Pengantaran / Pengambilan (Hari Ini)
+              </label>
+
+              <div class="cart-quick-options" id="quickTimeOptions">
+                <label class="cart-quick-option {{ $opsiWaktuDadakan === 'sekarang' ? 'is-active' : '' }}" onclick="selectDadakanTime('sekarang', '{{ $jamNowWib }}', this)">
+                  <input type="radio" name="opsi_waktu_dadakan" value="sekarang" {{ $opsiWaktuDadakan === 'sekarang' ? 'checked' : '' }}>
+                  <span class="cart-quick-title">Pesan Sekarang</span>
+                  <span class="cart-quick-sub">Langsung diproses ({{ $jamNowWib }} WIB)</span>
+                </label>
+
+                <label class="cart-quick-option {{ $opsiWaktuDadakan === '2_jam' ? 'is-active' : '' }}" onclick="selectDadakanTime('2_jam', '{{ $jamPlus2 }}', this)">
+                  <input type="radio" name="opsi_waktu_dadakan" value="2_jam" {{ $opsiWaktuDadakan === '2_jam' ? 'checked' : '' }}>
+                  <span class="cart-quick-title">+2 Jam Lagi</span>
+                  <span class="cart-quick-sub">± {{ $jamPlus2 }} WIB</span>
+                </label>
+
+                <label class="cart-quick-option {{ $opsiWaktuDadakan === '3_jam' ? 'is-active' : '' }}" onclick="selectDadakanTime('3_jam', '{{ $jamPlus3 }}', this)">
+                  <input type="radio" name="opsi_waktu_dadakan" value="3_jam" {{ $opsiWaktuDadakan === '3_jam' ? 'checked' : '' }}>
+                  <span class="cart-quick-title">+3 Jam Lagi</span>
+                  <span class="cart-quick-sub">± {{ $jamPlus3 }} WIB</span>
+                </label>
+
+                <label class="cart-quick-option {{ $opsiWaktuDadakan === 'custom' ? 'is-active' : '' }}" onclick="selectDadakanTime('custom', null, this)">
+                  <input type="radio" name="opsi_waktu_dadakan" value="custom" {{ $opsiWaktuDadakan === 'custom' ? 'checked' : '' }}>
+                  <span class="cart-quick-title">Pilih Jam Sendiri</span>
+                  <span class="cart-quick-sub">Atur jam hari ini</span>
+                </label>
+              </div>
+
+              <div class="cart-time-input-wrap">
+                <label for="jam_dadakan" style="font-size: 12px; color: #4B5563; font-weight: 600;">Jam Target Hari Ini (WIB):</label>
+                <input type="time" id="jam_dadakan" name="jam_dadakan" class="cart-time-input" value="{{ $defaultJamDadakan }}" required onchange="onCustomDadakanTimeChange(this.value)">
+              </div>
             </div>
           @endif
         </div>
@@ -666,7 +324,7 @@
                 $alreadyInCart = collect($cart['items'])->contains('id_menu', $mLain->id_menu);
               @endphp
               @if(!$alreadyInCart)
-                <a href="{{ route('pelanggan.keranjang', ['menu' => $mLain->id_menu]) }}" class="cart-companion-link">
+                <a href="{{ route('pelanggan.keranjang', ['menu' => $mLain->id_menu, 'companion' => 1]) }}" class="cart-companion-link">
                   <i class="fa-solid fa-plus"></i>
                   <span>{{ $mLain->nama_makanan }}</span>
                   <span style="opacity: 0.8;">(Rp {{ number_format($mLain->harga_normal, 0, ',', '.') }})</span>
@@ -718,26 +376,35 @@
     const el = document.getElementById(inputId);
     if (el) el.value = timeVal;
   }
-</script>
-@endpush
 
+  function selectDadakanTime(mode, timeVal, labelEl) {
+    document.querySelectorAll('#quickTimeOptions .cart-quick-option').forEach(el => el.classList.remove('is-active'));
+    if (labelEl) labelEl.classList.add('is-active');
 
-@push('scripts')
-<script>
-  function stepQty(inputId, delta) {
-    const el = document.getElementById(inputId);
-    if (!el) return;
-    const min = parseInt(el.min || 1, 10);
-    const max = parseInt(el.max || 999, 10);
-    let val = parseInt(el.value || 1, 10) + delta;
-    if (val < min) val = min;
-    if (val > max) val = max;
-    el.value = val;
+    const jamInput = document.getElementById('jam_dadakan');
+    if (timeVal && jamInput) {
+      jamInput.value = timeVal;
+      document.querySelectorAll('.js-item-time').forEach(el => {
+        el.value = timeVal;
+      });
+    } else if (mode === 'custom' && jamInput) {
+      jamInput.focus();
+    }
   }
 
-  function setTime(inputId, timeVal) {
-    const el = document.getElementById(inputId);
-    if (el) el.value = timeVal;
+  function onCustomDadakanTimeChange(timeVal) {
+    const customLabel = document.querySelector('#quickTimeOptions input[value="custom"]')?.closest('.cart-quick-option');
+    if (customLabel) {
+      document.querySelectorAll('#quickTimeOptions .cart-quick-option').forEach(el => el.classList.remove('is-active'));
+      customLabel.classList.add('is-active');
+      const radio = customLabel.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+    }
+    if (timeVal) {
+      document.querySelectorAll('.js-item-time').forEach(el => {
+        el.value = timeVal;
+      });
+    }
   }
 </script>
 @endpush

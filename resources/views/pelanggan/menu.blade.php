@@ -60,6 +60,14 @@
       </a>
     </section>
   @else
+  @if (session('error'))
+    <div id="cmnCartAlert" style="background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; padding: 12px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 600; margin-bottom: 14px;">
+      {{ session('error') }}
+    </div>
+  @else
+    <div id="cmnCartAlert" style="display: none; background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; padding: 12px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 600; margin-bottom: 14px;"></div>
+  @endif
+
   {{-- Grid Kartu Menu Katering --}}
   <section class="cmn-menu-grid" aria-label="Daftar Menu Katering">
     @forelse ($daftarMenu as $item)
@@ -161,6 +169,14 @@
   </section>
 </div>
 
+{{-- Form Sinkronisasi Pesanan ke Keranjang --}}
+<form id="cmnSyncForm" action="{{ route('pelanggan.keranjang-update', [], false) }}" method="POST" style="display:none;">
+  @csrf
+  <input type="hidden" name="sync_from_menu" value="1">
+  <input type="hidden" name="id_umkm" value="{{ $mitra->id_umkm }}">
+  <div id="cmnSyncInputs"></div>
+</form>
+
 {{-- Sticky Bottom Checkout Bar --}}
 <div class="cmn-checkout-bar">
   <div class="cmn-checkout-inner">
@@ -170,22 +186,22 @@
     </div>
 
     <div class="cmn-checkout-actions">
-      <a href="{{ route('pelanggan.keranjang') }}" class="cmn-cart-btn" style="text-decoration:none;" aria-label="Lihat Keranjang">
+      <button type="button" id="cmnCartBtn" class="cmn-cart-btn" style="border:none; cursor:pointer;" aria-label="Lihat Keranjang">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
           <line x1="3" y1="6" x2="21" y2="6"/>
           <path d="M16 10a4 4 0 0 1-8 0"/>
         </svg>
         <span class="cmn-cart-badge" id="cmnCartBadge">{{ $initialPorsi }}</span>
-      </a>
+      </button>
 
-      <a href="{{ route('pelanggan.checkout') }}" class="cmn-order-btn">
+      <button type="button" id="cmnOrderBtn" class="cmn-order-btn" style="border:none; cursor:pointer;">
         <span>Pesan Katering</span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <line x1="5" y1="12" x2="19" y2="12"/>
           <polyline points="12 5 19 12 12 19"/>
         </svg>
-      </a>
+      </button>
     </div>
   </div>
 </div>
@@ -199,11 +215,29 @@ document.addEventListener('DOMContentLoaded', function () {
   const totalPorsiEl = document.getElementById('cmnTotalPorsi');
   const subtotalTextEl = document.getElementById('cmnSubtotalText');
   const cartBadgeEl = document.getElementById('cmnCartBadge');
+  const cartAlertEl = document.getElementById('cmnCartAlert');
+  const syncForm = document.getElementById('cmnSyncForm');
+  const syncInputs = document.getElementById('cmnSyncInputs');
+  const cartBtn = document.getElementById('cmnCartBtn');
+  const orderBtn = document.getElementById('cmnOrderBtn');
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-  const updateCartUrl = "{{ route('pelanggan.keranjang-update') }}";
+  const updateCartUrl = "{{ route('pelanggan.keranjang-update', [], false) }}";
 
   function formatRupiah(angka) {
     return 'Rp' + angka.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function showCartError(msg) {
+    if (!cartAlertEl) return;
+    cartAlertEl.textContent = msg;
+    cartAlertEl.style.display = 'block';
+    cartAlertEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function hideCartError() {
+    if (cartAlertEl) {
+      cartAlertEl.style.display = 'none';
+    }
   }
 
   function recalculateCart() {
@@ -227,6 +261,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!csrfToken) return;
     fetch(updateCartUrl, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -237,6 +272,41 @@ document.addEventListener('DOMContentLoaded', function () {
         qty: qty
       })
     }).catch(() => {});
+  }
+
+  function submitSelectedMenusToKeranjang() {
+    if (!syncForm || !syncInputs) return;
+    syncInputs.innerHTML = '';
+    let selectedCount = 0;
+
+    cards.forEach(card => {
+      const menuId = card.dataset.menuId;
+      const control = card.querySelector('.cmn-qty-control');
+      const qty = parseInt(control?.dataset.qty || '0', 10);
+      if (qty > 0) {
+        selectedCount += qty;
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = `menu_quantities[${menuId}]`;
+        input.value = qty;
+        syncInputs.appendChild(input);
+      }
+    });
+
+    if (selectedCount <= 0) {
+      showCartError('Silakan pilih minimal 1 menu terlebih dahulu dengan menekan tombol + pada menu yang diinginkan.');
+      return;
+    }
+
+    hideCartError();
+    syncForm.submit();
+  }
+
+  if (cartBtn) {
+    cartBtn.addEventListener('click', submitSelectedMenusToKeranjang);
+  }
+  if (orderBtn) {
+    orderBtn.addEventListener('click', submitSelectedMenusToKeranjang);
   }
 
   function renderControl(control, qty) {
@@ -285,6 +355,7 @@ document.addEventListener('DOMContentLoaded', function () {
           return;
         }
         currentQty += 1;
+        hideCartError();
         renderControl(control, currentQty);
         recalculateCart();
         syncCartBackend(menuId, currentQty);

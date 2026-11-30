@@ -158,6 +158,7 @@
                     'operasional' => $u->status_operasional ?? 'Buka',
                     'rating' => number_format((float) ($u->rating_display ?? 0), 1, ',', '.'),
                     'total_ulasan' => (int) ($u->total_ulasan ?? 0),
+                    'ulasan_list' => $u->ulasan_list ?? [],
                     'total_pesanan' => (int) ($u->total_pesanan ?? 0),
                     'is_suspended' => $isSuspended,
                     'suspended_until' => $suspendedUntilLabel,
@@ -445,13 +446,18 @@
           </div>
         </article>
 
-        <article class="aum-detail-kpi-card">
+        <article class="aum-detail-kpi-card dm-rating-card-clickable"
+                 id="dmRatingCardTrigger"
+                 role="button"
+                 tabindex="0"
+                 title="Klik untuk melihat semua rating dan ulasan pelanggan">
           <div class="aum-detail-kpi-info">
             <span class="aum-detail-kpi-label">Rating Usaha</span>
             <div class="aum-detail-rating-val">
               <span id="dmDetRating">0,0</span>
             </div>
             <span class="aum-detail-kpi-sub is-star" id="dmDetReviews">0 ulasan pelanggan</span>
+            <span class="dm-rating-hint" id="dmRatingCardHint">Lihat ulasan &rsaquo;</span>
           </div>
         </article>
 
@@ -467,68 +473,94 @@
         </article>
       </div>
 
-      <div class="aum-detail-card">
-        <div class="aum-biz-hero-row">
-          <div class="aum-hero-initials" id="dmDetInitials">UM</div>
-          <div class="aum-hero-biz-meta">
-            <div class="aum-hero-title-line">
-              <h2 id="dmDetNama">-</h2>
+      {{-- PANE A: Informasi Usaha & Kontrol Akun --}}
+      <div id="dmTinjauDetailPane">
+        <div class="aum-detail-card">
+          <div class="aum-biz-hero-row">
+            <div class="aum-hero-initials" id="dmDetInitials">UM</div>
+            <div class="aum-hero-biz-meta">
+              <div class="aum-hero-title-line">
+                <h2 id="dmDetNama">-</h2>
+              </div>
+              <div class="aum-hero-sub-line">
+                <span>Pemilik: <strong id="dmDetPemilik">-</strong></span>
+              </div>
             </div>
-            <div class="aum-hero-sub-line">
-              <span>Pemilik: <strong id="dmDetPemilik">-</strong></span>
+          </div>
+
+          <div class="aum-soft-line"></div>
+          <h4 class="aum-sub-heading">Informasi Usaha</h4>
+
+          <div class="aum-info-two-col">
+            <div class="aum-info-field">
+              <span>Email</span>
+              <strong id="dmDetEmail">-</strong>
             </div>
+            <div class="aum-info-field">
+              <span>Nomor Telepon</span>
+              <strong id="dmDetPhone">-</strong>
+            </div>
+            <div class="aum-info-field">
+              <span>Jam Operasional</span>
+              <strong id="dmDetJam">-</strong>
+            </div>
+            <div class="aum-info-field">
+              <span>Alamat Usaha</span>
+              <strong id="dmDetAlamat">-</strong>
+            </div>
+          </div>
+
+          <div class="aum-desc-cream-box" style="margin-top: 12px;">
+            <span class="aum-caps-label">Deskripsi Usaha</span>
+            <p id="dmDetDeskripsi">-</p>
           </div>
         </div>
 
-        <div class="aum-soft-line"></div>
-        <h4 class="aum-sub-heading">Informasi Usaha</h4>
+        <div class="aum-detail-card">
+          <div class="aum-control-head">
+            <strong>Status &amp; Kontrol Akun</strong>
+          </div>
+          <p class="aum-control-desc" id="dmDetControlDesc">
+            Penangguhan berlaku selama 3 hari: toko otomatis ditutup dan mitra tidak dapat berjualan selama masa penangguhan.
+          </p>
 
-        <div class="aum-info-two-col">
-          <div class="aum-info-field">
-            <span>Email</span>
-            <strong id="dmDetEmail">-</strong>
-          </div>
-          <div class="aum-info-field">
-            <span>Nomor Telepon</span>
-            <strong id="dmDetPhone">-</strong>
-          </div>
-          <div class="aum-info-field">
-            <span>Jam Operasional</span>
-            <strong id="dmDetJam">-</strong>
-          </div>
-          <div class="aum-info-field">
-            <span>Alamat Usaha</span>
-            <strong id="dmDetAlamat">-</strong>
-          </div>
-        </div>
+          <form id="dmUmkmStatusForm" method="POST" action="#">
+            @csrf
+            @method('PATCH')
+            <div class="aum-suspend-field" id="dmSuspendReasonWrap">
+              <label for="dmSuspendReason">Alasan penangguhan (opsional):</label>
+              <textarea id="dmSuspendReason" name="catatan" rows="2" placeholder="Masukkan alasan..."></textarea>
+            </div>
 
-        <div class="aum-desc-cream-box" style="margin-top: 12px;">
-          <span class="aum-caps-label">Deskripsi Usaha</span>
-          <p id="dmDetDeskripsi">-</p>
+            <div class="aum-suspend-btn-row" style="margin-top: 12px;">
+              <button type="button" class="aum-modal-btn-cancel" data-dm-close="dmTinjauModal">Tutup</button>
+              <button type="submit" id="dmUmkmStatusSubmitBtn" class="aum-modal-btn-danger-soft">Tangguhkan Mitra</button>
+            </div>
+          </form>
         </div>
       </div>
 
-      <div class="aum-detail-card">
-        <div class="aum-control-head">
-          <strong>Status &amp; Kontrol Akun</strong>
+      {{-- PANE B: Daftar Rating & Ulasan Pelanggan (Read-Only, dalam modal yang sama) --}}
+      <div id="dmTinjauUlasanPane" hidden>
+        <div class="aum-detail-card">
+          <div class="dm-ulasan-toolbar">
+            <div>
+              <h4 class="aum-sub-heading" style="margin: 0 0 2px;">Rating &amp; Ulasan Pelanggan</h4>
+              <span id="dmUlasanTotalLabel" style="font-size: 12.5px; color: #6B7280;">0 ulasan pelanggan</span>
+            </div>
+            <button type="button" class="aum-btn-tinjau" id="dmUlasanBackBtn">&larr; Kembali ke Info Usaha</button>
+          </div>
+
+          <div class="dm-ulasan-summary">
+            <div>
+              <strong id="dmUlasanUmkmName" style="font-size: 14.5px; color: #111827;">-</strong>
+              <div style="font-size: 12px; color: #6B7280; margin-top: 2px;">Menampilkan seluruh penilaian pelanggan untuk mitra ini</div>
+            </div>
+            <div class="dm-ulasan-stars" id="dmUlasanAvgRating" style="font-size: 18px;">&#9733; 0,0</div>
+          </div>
+
+          <div id="dmUlasanListContainer" class="dm-ulasan-list"></div>
         </div>
-        <p class="aum-control-desc" id="dmDetControlDesc">
-          Penangguhan berlaku selama 3 hari: toko otomatis ditutup dan mitra tidak dapat berjualan selama masa penangguhan.
-        </p>
-
-        <form id="dmUmkmStatusForm" method="POST" action="#">
-          @csrf
-          @method('PATCH')
-          <div class="aum-suspend-field" id="dmSuspendReasonWrap">
-            <label for="dmSuspendReason">Alasan penangguhan (opsional):</label>
-            <textarea id="dmSuspendReason" name="catatan" rows="2" placeholder="Masukkan alasan..."></textarea>
-          </div>
-
-          <div class="aum-suspend-btn-row" style="margin-top: 12px;">
-            <button type="button" class="aum-modal-btn-cancel" data-dm-close="dmTinjauModal">Tutup</button>
-            <button type="submit" id="dmUmkmStatusSubmitBtn" class="aum-modal-btn-danger-soft">Tangguhkan Mitra</button>
-          </div>
-        </form>
       </div>
     </div>
   </div>
@@ -641,7 +673,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const el = document.getElementById(id);
     if (el) {
       el.classList.add('is-hidden');
-      document.body.style.overflow = '';
+      const stillOpen = document.querySelector('.aum-modal-backdrop:not(.is-hidden)');
+      if (!stillOpen) {
+        document.body.style.overflow = '';
+      }
     }
   }
 
@@ -655,7 +690,10 @@ document.addEventListener('DOMContentLoaded', function () {
     backdrop.addEventListener('click', function (e) {
       if (e.target === backdrop) {
         backdrop.classList.add('is-hidden');
-        document.body.style.overflow = '';
+        const stillOpen = document.querySelector('.aum-modal-backdrop:not(.is-hidden)');
+        if (!stillOpen) {
+          document.body.style.overflow = '';
+        }
       }
     });
   });
@@ -726,10 +764,117 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   });
 
-  // 5. Modal Tinjau Detail UMKM
+  // 5. Modal Tinjau Detail UMKM & Panel Ulasan Pelanggan (Read-Only dalam 1 modal)
+  let activeUmkmReviewContext = null;
+  const ratingCardTrigger = document.getElementById('dmRatingCardTrigger');
+  const ratingCardHint = document.getElementById('dmRatingCardHint');
+  const tinjauDetailPane = document.getElementById('dmTinjauDetailPane');
+  const tinjauUlasanPane = document.getElementById('dmTinjauUlasanPane');
+  const ulasanBackBtn = document.getElementById('dmUlasanBackBtn');
+  const ulasanContainer = document.getElementById('dmUlasanListContainer');
+
+  function setTinjauPane(mode) {
+    const showReviews = mode === 'ulasan';
+    if (tinjauDetailPane) tinjauDetailPane.hidden = showReviews;
+    if (tinjauUlasanPane) tinjauUlasanPane.hidden = !showReviews;
+    if (ratingCardTrigger) ratingCardTrigger.classList.toggle('is-active-pane', showReviews);
+    if (ratingCardHint) {
+      ratingCardHint.textContent = showReviews ? 'Sedang dibuka · Klik untuk info usaha' : 'Lihat ulasan ›';
+    }
+  }
+
+  function renderUmkmUlasanList() {
+    if (!activeUmkmReviewContext || !ulasanContainer) return;
+
+    document.getElementById('dmUlasanUmkmName').textContent = activeUmkmReviewContext.nama_vendor || '-';
+    document.getElementById('dmUlasanTotalLabel').textContent = (activeUmkmReviewContext.total_ulasan ?? 0) + ' ulasan pelanggan';
+    document.getElementById('dmUlasanAvgRating').textContent = '★ ' + (activeUmkmReviewContext.rating ?? '0,0');
+
+    const reviews = Array.isArray(activeUmkmReviewContext.ulasan_list)
+      ? activeUmkmReviewContext.ulasan_list
+      : [];
+
+    ulasanContainer.innerHTML = '';
+
+    if (!reviews.length) {
+      const emptyEl = document.createElement('p');
+      emptyEl.style.cssText = 'text-align:center; padding: 24px; color:#6B7280; margin:0;';
+      emptyEl.textContent = 'Belum ada rating dan ulasan dari pelanggan untuk UMKM ini.';
+      ulasanContainer.appendChild(emptyEl);
+      return;
+    }
+
+    reviews.forEach(function (rev) {
+      const card = document.createElement('article');
+      card.className = 'dm-ulasan-item';
+
+      const head = document.createElement('div');
+      head.className = 'dm-ulasan-head';
+
+      const authorWrap = document.createElement('div');
+      const authorEl = document.createElement('div');
+      authorEl.className = 'dm-ulasan-author';
+      authorEl.textContent = rev.nama_pelanggan || 'Pelanggan';
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'dm-ulasan-meta';
+      metaEl.textContent = `${rev.menu_summary || 'Menu'} · ${rev.tanggal || '-'}`;
+
+      authorWrap.appendChild(authorEl);
+      authorWrap.appendChild(metaEl);
+
+      const ratingCount = Math.max(0, Math.min(5, Number(rev.rating || 0)));
+      const starsEl = document.createElement('div');
+      starsEl.className = 'dm-ulasan-stars';
+      starsEl.textContent = '★'.repeat(ratingCount) + ' (' + ratingCount + '/5)';
+
+      head.appendChild(authorWrap);
+      head.appendChild(starsEl);
+      card.appendChild(head);
+
+      const textEl = document.createElement('p');
+      textEl.className = 'dm-ulasan-text';
+      textEl.textContent = rev.ulasan ? rev.ulasan : '(Pelanggan memberikan rating tanpa komentar tertulis)';
+      card.appendChild(textEl);
+
+      if (rev.foto_ulasan) {
+        const photoEl = document.createElement('img');
+        photoEl.className = 'dm-ulasan-photo';
+        photoEl.src = rev.foto_ulasan;
+        photoEl.alt = 'Foto ulasan pelanggan';
+        card.appendChild(photoEl);
+      }
+
+      ulasanContainer.appendChild(card);
+    });
+  }
+
+  function toggleUmkmUlasanPane() {
+    const isCurrentlyReviews = tinjauUlasanPane && !tinjauUlasanPane.hidden;
+    if (isCurrentlyReviews) {
+      setTinjauPane('detail');
+    } else {
+      renderUmkmUlasanList();
+      setTinjauPane('ulasan');
+    }
+  }
+
+  ratingCardTrigger?.addEventListener('click', toggleUmkmUlasanPane);
+  ratingCardTrigger?.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleUmkmUlasanPane();
+    }
+  });
+  ulasanBackBtn?.addEventListener('click', function () {
+    setTinjauPane('detail');
+  });
+
   document.querySelectorAll('[data-open-umkm-tinjau]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       const d = JSON.parse(btn.dataset.openUmkmTinjau || '{}');
+      activeUmkmReviewContext = d;
+      setTinjauPane('detail');
       document.getElementById('dmDetOrders').textContent = d.total_pesanan ?? 0;
       document.getElementById('dmDetRating').textContent = d.rating ?? '0,0';
       document.getElementById('dmDetReviews').textContent = (d.total_ulasan ?? 0) + ' ulasan pelanggan';

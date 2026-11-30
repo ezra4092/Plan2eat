@@ -11,6 +11,20 @@
     <h1 class="beranda-greeting-title">Halo {{ auth()->user()->nama_lengkap ?? 'Pelanggan' }}, selamat datang kembali!</h1>
   </div>
 
+  @if (!empty($activeOrder) && !empty($umkmCancelledNotices))
+    @foreach ($umkmCancelledNotices as $notice)
+      <div class="lgn-umkm-cancel-notice" role="status">
+        <div>
+          <strong>Pesanan #P2E-{{ $notice['id_pesanan'] }} ({{ $notice['menu_name'] }}) dibatalkan oleh {{ $notice['mitra_name'] }}.</strong>
+          <div class="lgn-umkm-cancel-sub">
+            {{ $notice['catatan'] }} &bull; Dana <strong>Rp {{ number_format((float) $notice['total'], 0, ',', '.') }}</strong> telah otomatis direfund ke saldo Anda.
+          </div>
+        </div>
+        <a href="{{ $notice['detail_url'] }}" class="lgn-btn-contact">Lihat Detail</a>
+      </div>
+    @endforeach
+  @endif
+
   <!-- Baris Atas: Hero Carousel & Status Pesanan (1 Kolom di Mobile, 2 Kolom di Desktop) -->
   <div class="beranda-top-grid">
     
@@ -136,7 +150,7 @@
             </div>
           </div>
 
-          <div class="lgn-contact-wrap">
+          <div class="lgn-contact-wrap btl-action-row">
             <a href="{{ $activeOrder['detail_url'] }}" class="lgn-btn-contact">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -146,6 +160,58 @@
               </svg>
               <span>Lihat Detail Pesanan</span>
             </a>
+
+            @if (!empty($activeOrder['can_confirm_complete']))
+              <form action="{{ $activeOrder['complete_url'] }}" method="POST" style="margin: 0; display: inline-block;">
+                @csrf
+                <button type="submit" class="lgn-btn-complete">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"/>
+                  </svg>
+                  <span>Konfirmasi Pesanan Selesai</span>
+                </button>
+              </form>
+            @endif
+          </div>
+        </section>
+      @elseif (!empty($umkmCancelledNotices))
+        @php $firstCancelled = $umkmCancelledNotices[0]; @endphp
+        <section class="lgn-status-card is-cancelled" style="margin-bottom: 0;">
+          <div class="lgn-cancelled-banner">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="15" y1="9" x2="9" y2="15"/>
+              <line x1="9" y1="9" x2="15" y2="15"/>
+            </svg>
+            <span>Pesanan Dibatalkan oleh UMKM</span>
+          </div>
+
+          <div class="lgn-order-product">
+            <img
+              src="{{ $firstCancelled['image'] }}"
+              alt="{{ $firstCancelled['menu_name'] }}"
+              class="lgn-product-thumb"
+              onerror="this.src='https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=400&q=80';"
+            >
+            <div class="lgn-product-info">
+              <div class="lgn-vendor-row">
+                <span>{{ $firstCancelled['mitra_name'] }} &bull; #P2E-{{ $firstCancelled['id_pesanan'] }}</span>
+              </div>
+              <h3 class="lgn-dish-title">{{ $firstCancelled['menu_name'] }}</h3>
+              <p class="lgn-dish-meta">{{ $firstCancelled['portion_detail'] }} &bull; Jadwal {{ $firstCancelled['tgl_mulai'] }}</p>
+            </div>
+          </div>
+
+          <div class="lgn-cancel-reason-box">
+            <strong>Alasan:</strong> {{ $firstCancelled['catatan'] }}
+            <div style="margin-top: 4px; color: #166534; font-weight: 700;">
+              Dana Rp {{ number_format((float) $firstCancelled['total'], 0, ',', '.') }} telah dikembalikan ke saldo Anda.
+            </div>
+          </div>
+
+          <div class="lgn-contact-wrap btl-action-row">
+            <a href="{{ $firstCancelled['detail_url'] }}" class="lgn-btn-contact">Lihat Detail Pesanan</a>
+            <a href="{{ route('pelanggan.mitra') }}" class="lgn-btn-add-order" style="margin: 0;">Pesan Lagi</a>
           </div>
         </section>
       @else
@@ -306,7 +372,15 @@
   <section class="recommended-section" id="rekomendasiSection">
     <div class="recommended-header-row">
       <div class="section-heading">
-        <h2 class="section-title">{{ $hasExplicitFilter ? 'Menu Sesuai Filter Kalori & Budget' : 'Rekomendasi Paket Sehat' }}</h2>
+        <h2 class="section-title">
+          @if ($hasExplicitFilter)
+            Menu Sesuai Filter Kalori &amp; Budget
+          @elseif (! empty($activePreferenceLabels))
+            Rekomendasi Menu Sesuai Preferensimu
+          @else
+            Rekomendasi Paket Sehat
+          @endif
+        </h2>
       </div>
 
       <a href="{{ route('pelanggan.mitra') }}" class="beranda-see-mitra-link">
@@ -316,6 +390,18 @@
         </svg>
       </a>
     </div>
+
+    @if (! empty($activePreferenceLabels))
+      <div class="beranda-pref-bar">
+        <div class="beranda-pref-items">
+          <span class="beranda-pref-label">Preferensi aktif:</span>
+          @foreach ($activePreferenceLabels as $prefLabel)
+            <span class="beranda-pref-pill">{{ $prefLabel }}</span>
+          @endforeach
+        </div>
+        <a href="{{ route('pelanggan.profil_kesehatan') }}" class="beranda-pref-edit">Ubah Preferensi &rsaquo;</a>
+      </div>
+    @endif
 
     {{-- Card Filter Kalori & Budget --}}
     <form action="{{ route('pelanggan.beranda-filter') }}" method="GET" class="beranda-filter-card" id="berandaFilterForm">
@@ -468,6 +554,14 @@
             <p class="vendor-description">
               {{ $menu->deskripsi_makanan }}
             </p>
+
+            @if (! empty($menu->matched_preferences))
+              <div class="vendor-pref-matches">
+                @foreach ($menu->matched_preferences as $matchTag)
+                  <span class="vendor-pref-tag">Sesuai: {{ $matchTag }}</span>
+                @endforeach
+              </div>
+            @endif
 
             <div class="vendor-card-footer">
               <div class="price-info">

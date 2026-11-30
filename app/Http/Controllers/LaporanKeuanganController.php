@@ -42,7 +42,8 @@ class LaporanKeuanganController extends Controller
             ->where('id_umkm', $umkm->id_umkm)
             ->whereNotIn('status_pesanan', ['dibatalkan', 'menunggu pembayaran'])
             ->where('dana_dicairkan', false)
-            ->get();
+            ->get()
+            ->reject(fn (Pesanan $order): bool => $order->isPendingCancellation());
 
         $saldoTertahan = (float) $pesananTertahan->sum(fn (Pesanan $order): float => $this->calculateUmkmNetAmount($order));
         $jumlahPesananTertahan = $pesananTertahan->count();
@@ -82,7 +83,8 @@ class LaporanKeuanganController extends Controller
                 ->whereNotIn('status_pesanan', ['dibatalkan', 'menunggu pembayaran'])
                 ->where('dana_dicairkan', false)
                 ->lockForUpdate()
-                ->get();
+                ->get()
+                ->reject(fn (Pesanan $order): bool => $order->isPendingCancellation());
 
             if ($heldOrders->isEmpty()) {
                 return false;

@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
@@ -376,31 +377,17 @@ class MenuController extends Controller
             || ($maxKaloriInput !== null && $maxKaloriInput > 0)
             || ($maxBudgetInput !== null && $maxBudgetInput > 0);
 
-        // 3. Query menu yang aktif, stoknya tersedia & UMKM-nya berstatus Buka + Terverifikasi
-        $query = Menu::with(['umkm', 'jenisMenu'])
+        // 3. Query seluruh menu aktif dengan stok tersedia dari UMKM terverifikasi yang sedang buka
+        $baseQuery = Menu::with(['umkm', 'jenisMenu'])
             ->where('status', true)
             ->where('stok_harian', '>', 0)
             ->whereHas('umkm', function ($q): void {
                 $q->terverifikasi()->buka();
             });
 
-        // 4. Filter berdasarkan Profil Kesehatan (Alergi)
-        if ($profilKesehatan) {
-            $alergiList = is_array($profilKesehatan->riwayat_alergi)
-                ? $profilKesehatan->riwayat_alergi
-                : json_decode((string) $profilKesehatan->riwayat_alergi, true);
+        $query = clone $baseQuery;
 
-            if (! empty($alergiList)) {
-                foreach ($alergiList as $alergi) {
-                    if (! empty($alergi) && strtolower((string) $alergi) !== 'tidak ada') {
-                        $query->where('nama_makanan', 'not like', "%{$alergi}%")
-                            ->where('deskripsi_makanan', 'not like', "%{$alergi}%");
-                    }
-                }
-            }
-        }
-
-        // 5. Terapkan filter Kalori & Budget
+        // 4. Terapkan filter Kalori & Budget
         if ($effectiveMinKalori !== null) {
             $query->whereNotNull('kandungan_kalori')
                 ->where('kandungan_kalori', '>=', $effectiveMinKalori);
@@ -418,42 +405,31 @@ class MenuController extends Controller
         $nowWib = now('Asia/Jakarta');
         $todayStr = $nowWib->toDateString();
 
-        // 6. Jika tidak memakai filter manual, utamakan menu paketan; saat filter aktif, tampilkan semua menu yang cocok
-        $menuQuery = clone $query;
-        if (! $hasExplicitFilter) {
-            $menuQuery->whereNotNull('jenis_menu');
+        // 5. Filter pantangan/alergi & beri peringkat berdasarkan preferensi makanan pelanggan
+        $candidateMenus = $query->get();
+        $rekomendasiMenu = $this->rankMenusByPreferences(
+            $candidateMenus,
+            $profilKesehatan,
+            $idUser,
+            $todayStr,
+            $hasExplicitFilter
+        );
+
+        // Jika filter budget bawaan profil membuat hasil kosong dan user tidak memfilter manual,
+        // fallback ke seluruh menu aman yang sesuai preferensi makanan tanpa melanggar alergi.
+        if (! $hasExplicitFilter && $rekomendasiMenu->isEmpty() && $effectiveMaxBudget !== null) {
+            $rekomendasiMenu = $this->rankMenusByPreferences(
+                $baseQuery->get(),
+                $profilKesehatan,
+                $idUser,
+                $todayStr,
+                false
+            );
         }
 
-        $rekomendasiMenu = $menuQuery->get();
-
-        // Fallback hanya ketika user tidak menyalakan filter kalori/budget secara eksplisit
-        if (! $hasExplicitFilter && $rekomendasiMenu->count() < 5) {
-            $existingIds = $rekomendasiMenu->pluck('id_menu')->toArray();
-
-            $tambahanPaket = Menu::with(['umkm', 'jenisMenu'])
-                ->whereNotNull('jenis_menu')
-                ->where('status', true)
-                ->where('stok_harian', '>', 0)
-                ->whereHas('umkm', function ($q): void {
-                    $q->terverifikasi()->buka();
-                })
-                ->whereNotIn('id_menu', $existingIds)
-                ->get();
-
-            $rekomendasiMenu = $rekomendasiMenu->merge($tambahanPaket);
-        }
-
-        if ($hasExplicitFilter) {
-            $rekomendasiMenu = $rekomendasiMenu
-                ->sortBy('harga_normal')
-                ->values()
-                ->take(12);
-        } else {
-            $rekomendasiMenu = $rekomendasiMenu
-                ->sortBy(fn (Menu $menu): int => crc32($todayStr . '-paket-' . $menu->id_menu))
-                ->values()
-                ->take(5);
-        }
+        $rekomendasiMenu = $rekomendasiMenu
+            ->take($hasExplicitFilter ? 12 : 6)
+            ->values();
 
         // 7. Data flash sale hanya tampil saat jam promo (20:00 - 22:00 WIB)
         //    Memilih maksimal 5 menu non-paketan dengan diskon 20% - 30%
@@ -486,8 +462,16 @@ class MenuController extends Controller
             $mitraList = collect();
         }
 
-        $activeOrder = app(OrderService::class)->getActiveOrderCardForUser($idUser);
+        $orderService = app(OrderService::class);
+        $activeOrder = $orderService->getActiveOrderCardForUser($idUser);
+        $umkmCancelledNotices = $orderService->getUmkmCancelledNoticesForUser($idUser);
         $userSaldo = (float) (Auth::user()?->saldo ?? 0);
+
+        $activePreferenceLabels = $profilKesehatan ? $profilKesehatan->getPreferenceBadges() : [];
+        if ($profilKesehatan && ! empty($profilKesehatan->catatan_khusus)) {
+            $activePreferenceLabels[] = trim((string) $profilKesehatan->catatan_khusus);
+        }
+        $activePreferenceLabels = array_values(array_unique(array_filter($activePreferenceLabels)));
 
         $filters = [
             'kalori' => $kaloriMode,
@@ -501,13 +485,251 @@ class MenuController extends Controller
         return view('pelanggan.beranda', compact(
             'rekomendasiMenu',
             'profilKesehatan',
+            'activePreferenceLabels',
             'flashSales',
             'mitraList',
             'isPromoActive',
             'activeOrder',
+            'umkmCancelledNotices',
             'userSaldo',
             'filters'
         ));
+    }
+
+    /**
+     * Menyaring menu yang aman dari alergi/pantangan serta mengurutkan berdasarkan preferensi makanan pelanggan.
+     *
+     * @param Collection<int, Menu> $menus
+     * @return Collection<int, Menu>
+     */
+    private function rankMenusByPreferences(
+        Collection $menus,
+        ?ProfilKesehatan $profil,
+        int|string|null $userId,
+        string $todayStr,
+        bool $hasExplicitFilter
+    ): Collection {
+        if ($menus->isEmpty()) {
+            return $menus;
+        }
+
+        $excludedKeywords = [];
+        $positiveRules = [];
+        $profilBudget = (int) ($profil?->batas_budget ?? 0);
+
+        if ($profil) {
+            $alergiMap = [
+                'seafood' => ['seafood', 'udang', 'cumi', 'kepiting', 'kerang', 'ikan', 'dori', 'salmon', 'tuna', 'tongkol', 'lele', 'nila', 'bandeng', 'terasi', 'ebi'],
+                'no_seafood' => ['seafood', 'udang', 'cumi', 'kepiting', 'kerang', 'ikan', 'dori', 'salmon', 'tuna', 'tongkol', 'lele', 'nila', 'bandeng', 'terasi', 'ebi'],
+                'kacang-kacangan' => ['kacang', 'almond', 'mete', 'kenari', 'peanut', 'pecel', 'gado'],
+                'kacang' => ['kacang', 'almond', 'mete', 'kenari', 'peanut', 'pecel', 'gado'],
+                'nut_free' => ['kacang', 'almond', 'mete', 'kenari', 'peanut', 'pecel', 'gado'],
+                'gluten' => ['terigu', 'roti', 'pasta', 'mie', 'crouton', 'pastry', 'gandum'],
+                'gluten_free' => ['terigu', 'roti', 'pasta', 'mie', 'crouton', 'pastry', 'gandum'],
+                'telur' => ['telur', 'omelet', 'dadar', 'ceplok'],
+                'susu' => ['susu', 'keju', 'mozarella', 'yogurt', 'cream', 'butter', 'mentega'],
+                'dairy' => ['susu', 'keju', 'mozarella', 'yogurt', 'cream', 'butter', 'mentega'],
+            ];
+
+            $alergiList = is_array($profil->riwayat_alergi)
+                ? $profil->riwayat_alergi
+                : (json_decode((string) $profil->riwayat_alergi, true) ?: []);
+
+            foreach ($alergiList as $rawAlergi) {
+                $alergi = mb_strtolower(trim((string) $rawAlergi));
+                if ($alergi === '' || $alergi === 'tidak ada') {
+                    continue;
+                }
+
+                if (isset($alergiMap[$alergi])) {
+                    array_push($excludedKeywords, ...$alergiMap[$alergi]);
+                } else {
+                    $excludedKeywords[] = $alergi;
+                }
+            }
+
+            $dietRaw = mb_strtolower(trim((string) ($profil->jenis_diet ?? '')));
+            if ($dietRaw !== '') {
+                if (str_contains($dietRaw, 'halal')) {
+                    array_push($excludedKeywords, 'babi', 'pork', 'lard', 'bacon', 'ham', 'alkohol', 'mirin', 'sake', 'arak', 'wine', 'angciu');
+                    $positiveRules[] = [
+                        'label' => 'Halal',
+                        'weight' => 10,
+                        'type' => 'always',
+                    ];
+                }
+
+                if (str_contains($dietRaw, 'vegetarian') || str_contains($dietRaw, 'vegan')) {
+                    array_push($excludedKeywords, 'ayam', 'daging', 'sapi', 'bebek', 'kambing', 'ikan', 'dori', 'udang', 'seafood', 'bakso', 'sosis', 'babi');
+                    $positiveRules[] = [
+                        'label' => 'Vegetarian',
+                        'weight' => 35,
+                        'keywords' => ['salad', 'sayur', 'tahu', 'tempe', 'jamur', 'buah', 'juice', 'jus', 'detox'],
+                    ];
+                }
+
+                if (str_contains($dietRaw, 'protein')) {
+                    $positiveRules[] = [
+                        'label' => 'Tinggi Protein',
+                        'weight' => 35,
+                        'keywords' => ['protein', 'dada ayam', 'ayam', 'daging', 'sapi', 'telur', 'tahu', 'tempe', 'bebek', 'ikan', 'dori'],
+                    ];
+                }
+
+                if (str_contains($dietRaw, 'low calorie') || str_contains($dietRaw, 'low_calorie') || str_contains($dietRaw, 'defisit') || str_contains($dietRaw, 'rendah kalori')) {
+                    $positiveRules[] = [
+                        'label' => 'Rendah Kalori',
+                        'weight' => 35,
+                        'max_kalori' => 450,
+                        'keywords' => ['low calorie', 'defisit kalori', 'salad', 'detox', 'rebus', 'kukus', 'panggang', 'bakar', 'minim minyak', 'sayur'],
+                    ];
+                }
+
+                if (str_contains($dietRaw, 'low carb') || str_contains($dietRaw, 'keto')) {
+                    $positiveRules[] = [
+                        'label' => 'Low Carb',
+                        'weight' => 30,
+                        'keywords' => ['tanpa nasi', 'salad', 'detox', 'dada ayam', 'daging', 'telur', 'sayur'],
+                    ];
+                }
+
+                foreach (preg_split('/[\s,]+/', $dietRaw) ?: [] as $word) {
+                    $w = trim($word);
+                    if (mb_strlen($w) < 3 || in_array($w, ['diet', 'only', 'halal', 'high', 'protein', 'low', 'calorie', 'vegetarian', 'vegan', 'menu', 'makan', 'sehat', 'yang', 'dan'], true)) {
+                        continue;
+                    }
+                    $positiveRules[] = [
+                        'label' => ucfirst($w),
+                        'weight' => 20,
+                        'keywords' => [$w],
+                    ];
+                }
+            }
+
+            $catatanRaw = mb_strtolower(trim((string) ($profil->catatan_khusus ?? '')));
+            if ($catatanRaw !== '') {
+                $negativeSpice = str_contains($catatanRaw, 'tidak pedas')
+                    || str_contains($catatanRaw, 'no pedas')
+                    || str_contains($catatanRaw, 'jangan pedas')
+                    || str_contains($catatanRaw, 'tanpa pedas');
+
+                if ($negativeSpice) {
+                    array_push($excludedKeywords, 'pedas', 'sambal', 'sambel', 'korek', 'geprek', 'cabai', 'cabe');
+                } elseif (preg_match('/pedas|sambal|sambel|cabai|cabe/', $catatanRaw)) {
+                    $positiveRules[] = [
+                        'label' => 'Pedas & Sambal',
+                        'weight' => 30,
+                        'keywords' => ['pedas', 'sambal', 'sambel', 'korek', 'geprek', 'cabai', 'cabe', 'balado', 'rica'],
+                    ];
+                }
+
+                if (preg_match('/manis|madu/', $catatanRaw)) {
+                    $positiveRules[] = [
+                        'label' => 'Cita Rasa Manis',
+                        'weight' => 20,
+                        'keywords' => ['manis', 'madu', 'kecap', 'teriyaki'],
+                    ];
+                }
+
+                if (preg_match('/kuah|hangat|sop|sup|soto/', $catatanRaw)) {
+                    $positiveRules[] = [
+                        'label' => 'Berkuah',
+                        'weight' => 25,
+                        'keywords' => ['kuah', 'soto', 'sop', 'sup', 'kaldu'],
+                    ];
+                }
+
+                if (preg_match('/sayur|serat|salad|segar|buah/', $catatanRaw)) {
+                    $positiveRules[] = [
+                        'label' => 'Kaya Serat',
+                        'weight' => 25,
+                        'keywords' => ['sayur', 'serat', 'salad', 'juice', 'jus', 'segar', 'buah'],
+                    ];
+                }
+            }
+        }
+
+        $excludedKeywords = array_values(array_unique(array_filter($excludedKeywords)));
+
+        $safeMenus = $menus->filter(function (Menu $menu) use ($excludedKeywords): bool {
+            if (empty($excludedKeywords)) {
+                return true;
+            }
+
+            $haystack = mb_strtolower(trim(
+                ($menu->nama_makanan ?? '') . ' ' .
+                ($menu->deskripsi_makanan ?? '') . ' ' .
+                ($menu->jenisMenu?->nama ?? '')
+            ));
+
+            foreach ($excludedKeywords as $kw) {
+                if (str_contains($haystack, $kw)) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+
+        $scored = $safeMenus->map(function (Menu $menu) use ($positiveRules, $profilBudget): Menu {
+            $haystack = mb_strtolower(trim(
+                ($menu->nama_makanan ?? '') . ' ' .
+                ($menu->deskripsi_makanan ?? '') . ' ' .
+                ($menu->jenisMenu?->nama ?? '')
+            ));
+
+            $score = ! is_null($menu->jenis_menu) ? 5 : 0;
+            if ($profilBudget > 0 && (float) $menu->harga_normal <= $profilBudget) {
+                $score += 10;
+            }
+
+            $matched = [];
+
+            foreach ($positiveRules as $rule) {
+                $hit = false;
+
+                if (($rule['type'] ?? '') === 'always') {
+                    $hit = true;
+                } else {
+                    if (isset($rule['max_kalori']) && ! is_null($menu->kandungan_kalori) && (int) $menu->kandungan_kalori > 0 && (int) $menu->kandungan_kalori <= $rule['max_kalori']) {
+                        $hit = true;
+                    }
+                    foreach ((array) ($rule['keywords'] ?? []) as $kw) {
+                        if (str_contains($haystack, $kw)) {
+                            $hit = true;
+                            break;
+                        }
+                    }
+                }
+
+                if ($hit) {
+                    $score += (int) ($rule['weight'] ?? 10);
+                    $matched[] = $rule['label'];
+                }
+            }
+
+            $menu->preference_score = $score;
+            $menu->matched_preferences = array_values(array_slice(array_unique($matched), 0, 2));
+
+            return $menu;
+        });
+
+        $seedPrefix = $todayStr . '-pref-' . ($userId ?? 'guest') . '-';
+
+        return $scored
+            ->sort(function (Menu $a, Menu $b) use ($hasExplicitFilter, $seedPrefix): int {
+                $scoreCmp = ($b->preference_score ?? 0) <=> ($a->preference_score ?? 0);
+                if ($scoreCmp !== 0) {
+                    return $scoreCmp;
+                }
+
+                if ($hasExplicitFilter) {
+                    return ((float) $a->harga_normal) <=> ((float) $b->harga_normal);
+                }
+
+                return crc32($seedPrefix . $a->id_menu) <=> crc32($seedPrefix . $b->id_menu);
+            })
+            ->values();
     }
 
     /**

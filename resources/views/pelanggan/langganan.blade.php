@@ -3,306 +3,6 @@
 @section('title', 'Langganan - Plan2Eat')
 @section('page_badge', 'Langganan')
 
-@push('styles')
-<style>
-  /* Override 7 kolom kalender sesuai rentang 7 hari */
-  .lgn-calendar-grid.is-7days {
-    grid-template-columns: repeat(7, 1fr);
-    gap: 6px;
-  }
-
-  @media (min-width: 768px) {
-    .lgn-calendar-grid.is-7days {
-      gap: 8px;
-    }
-  }
-
-  /* List card jadwal harian saat tanggal diklik */
-  .lgn-day-schedule-wrap {
-    margin-top: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .lgn-day-schedule-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 13px;
-    font-weight: 700;
-    color: #16442B;
-    padding: 0 4px;
-  }
-
-  .lgn-day-item-card {
-    background: #FFFFFF;
-    border: 1px solid #E5E7EB;
-    border-left: 4px solid #16442B;
-    border-radius: 14px;
-    padding: 14px 16px;
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.04);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .lgn-day-item-main {
-    font-family: var(--font-sans);
-    font-weight: 700;
-    font-size: 14.5px;
-    color: #1F2937;
-    margin: 0 0 4px;
-  }
-
-  .lgn-day-item-sub {
-    font-size: 12px;
-    color: #6B7280;
-    margin: 0;
-  }
-
-  .lgn-source-badge {
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 700;
-    white-space: nowrap;
-    background: #E8F5E9;
-    color: #16442B;
-  }
-
-  .lgn-source-badge.is-plan {
-    background: #FEF3C7;
-    color: #92400E;
-  }
-
-  .lgn-no-plan-card {
-    background: #FFFFFF;
-    border: 1.5px dashed #C7D3C9;
-    border-radius: 18px;
-    padding: 28px 18px;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .lgn-no-plan-card p {
-    margin: 0;
-    font-size: 14px;
-    color: #6B7280;
-    font-weight: 500;
-  }
-
-  .lgn-btn-meal-plan {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    background: #16442B;
-    color: #FFFFFF;
-    padding: 10px 22px;
-    border-radius: 999px;
-    font-family: var(--font-sans);
-    font-size: 13.5px;
-    font-weight: 700;
-    text-decoration: none;
-    box-shadow: 0 4px 12px rgba(22, 68, 43, 0.2);
-    transition: background-color 0.2s, transform 0.12s;
-  }
-
-  .lgn-btn-meal-plan:hover {
-    background: #0F301E;
-    color: #FFFFFF;
-    transform: translateY(-1px);
-  }
-
-  /* Riwayat Pesanan Table Card */
-  .lgn-history-section {
-    grid-column: 1 / -1;
-    margin-top: 8px;
-  }
-
-  .lgn-history-card {
-    background: #FFFFFF;
-    border-radius: 22px;
-    padding: 20px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.05);
-    border: 1px solid #ECECEC;
-  }
-
-  .lgn-table-responsive {
-    width: 100%;
-    overflow-x: auto;
-    margin-top: 14px;
-  }
-
-  .lgn-history-table {
-    width: 100%;
-    border-collapse: collapse;
-    min-width: 640px;
-    font-family: var(--font-inter);
-  }
-
-  .lgn-history-table th {
-    background: #F4F7F4;
-    color: #16442B;
-    font-family: var(--font-sans);
-    font-size: 12.5px;
-    font-weight: 700;
-    text-align: left;
-    padding: 12px 14px;
-    border-bottom: 1.5px solid #E5E7EB;
-  }
-
-  .lgn-history-table th:first-child {
-    border-top-left-radius: 10px;
-  }
-
-  .lgn-history-table th:last-child {
-    border-top-right-radius: 10px;
-    text-align: center;
-  }
-
-  .lgn-history-table td {
-    padding: 13px 14px;
-    font-size: 13.5px;
-    color: #374151;
-    border-bottom: 1px solid #F3F4F6;
-    vertical-align: middle;
-  }
-
-  .lgn-history-table tr:last-child td {
-    border-bottom: none;
-  }
-
-  .lgn-history-table td:last-child {
-    text-align: center;
-  }
-
-  .lgn-btn-reorder {
-    background: #16442B;
-    color: #FFFFFF;
-    border: none;
-    border-radius: 999px;
-    padding: 7px 16px;
-    font-family: var(--font-sans);
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.2s, transform 0.1s;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .lgn-btn-reorder:hover {
-    background: #0F301E;
-    transform: translateY(-1px);
-  }
-
-  /* Badge Status Pesanan Berwarna */
-  .lgn-status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 11px;
-    border-radius: 999px;
-    font-family: var(--font-sans);
-    font-size: 11.5px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .lgn-status-pill.is-unpaid { background: #F3F4F6; color: #4B5563; }
-  .lgn-status-pill.is-prep { background: #DBEAFE; color: #1D4ED8; }
-  .lgn-status-pill.is-cook { background: #FEF3C7; color: #B45309; }
-  .lgn-status-pill.is-ready { background: #E0E7FF; color: #4338CA; }
-  .lgn-status-pill.is-done { background: #DCFCE7; color: #15803D; }
-  .lgn-status-pill.is-cancelled { background: #FEE2E2; color: #B91C1C; }
-
-  /* Saldo Pelanggan Pill & Card Dibatalkan */
-  .lgn-status-head-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
-  .lgn-status-head-row .lgn-section-title {
-    margin: 0;
-  }
-  .lgn-saldo-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: #E8F5E9;
-    color: #16442B;
-    border: 1px solid #C8E6C9;
-    padding: 5px 12px;
-    border-radius: 999px;
-    font-family: var(--font-sans);
-    font-size: 12px;
-    font-weight: 700;
-  }
-
-  .lgn-status-card.is-cancelled {
-    background: #FFFFFF;
-    border: 1.5px solid #FECACA;
-    border-radius: 22px;
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .lgn-cancelled-banner {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    align-self: flex-start;
-    background: #FEE2E2;
-    color: #B91C1C;
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-family: var(--font-sans);
-    font-size: 12px;
-    font-weight: 700;
-  }
-  .lgn-cancel-reason-box {
-    background: #FEF2F2;
-    border-left: 3px solid #EF4444;
-    border-radius: 10px;
-    padding: 10px 14px;
-    font-size: 12.5px;
-    color: #7F1D1D;
-    line-height: 1.45;
-  }
-
-  .btl-btn-trigger.is-disabled,
-  .btl-btn-trigger:disabled {
-    background: #F3F4F6 !important;
-    color: #9CA3AF !important;
-    border-color: #E5E7EB !important;
-    cursor: not-allowed !important;
-    transform: none !important;
-    box-shadow: none !important;
-  }
-  .btl-rule-note {
-    margin: 8px 0 0;
-    font-size: 11.5px;
-    color: #6B7280;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .btl-rule-note.is-allowed {
-    color: #15803D;
-    font-weight: 600;
-  }
-</style>
-@endpush
-
 @section('content')
 @php
     $status = $subscriptionStatus ?? 'empty';
@@ -314,6 +14,30 @@
 @endphp
 
 <div class="lgn-page">
+    @if (session('success'))
+        <div class="lgn-alert is-success">{{ session('success') }}</div>
+    @endif
+    @if (session('error'))
+        <div class="lgn-alert is-error">{{ session('error') }}</div>
+    @endif
+    @if ($errors->any())
+        <div class="lgn-alert is-error">{{ $errors->first() }}</div>
+    @endif
+
+    @if (!empty($umkmCancelledNotices) && $status !== 'cancelled')
+        @foreach ($umkmCancelledNotices as $notice)
+            <div class="lgn-umkm-cancel-notice" role="status">
+                <div>
+                    <strong>Pesanan #P2E-{{ $notice['id_pesanan'] }} ({{ $notice['menu_name'] }}) dibatalkan oleh {{ $notice['mitra_name'] }}.</strong>
+                    <div class="lgn-umkm-cancel-sub">
+                        {{ $notice['catatan'] }} &bull; Dana <strong>Rp {{ number_format((float) $notice['total'], 0, ',', '.') }}</strong> telah otomatis direfund ke saldo Anda.
+                    </div>
+                </div>
+                <a href="{{ $notice['detail_url'] }}" class="lgn-btn-contact">Lihat Detail</a>
+            </div>
+        @endforeach
+    @endif
+
     {{-- =====================================================================
          BAGIAN 1: STATUS PESANAN HARI INI
          ===================================================================== --}}
@@ -338,7 +62,7 @@
                         <line x1="15" y1="9" x2="9" y2="15"/>
                         <line x1="9" y1="9" x2="15" y2="15"/>
                     </svg>
-                    <span>Pesanan Dibatalkan</span>
+                    <span>{{ str_starts_with((string) ($cancelledOrder['catatan'] ?? ''), 'Dibatalkan oleh UMKM:') ? 'Pesanan Dibatalkan oleh UMKM' : 'Pesanan Dibatalkan' }}</span>
                 </div>
 
                 <div class="lgn-order-product">
@@ -359,6 +83,11 @@
 
                 <div class="lgn-cancel-reason-box">
                     <strong>Alasan Pembatalan:</strong> {{ $cancelledOrder['catatan'] }}
+                    @if (!empty($cancelledOrder['total']))
+                        <div style="margin-top: 4px; color: #166534; font-weight: 700;">
+                            Dana sebesar Rp {{ number_format((float) $cancelledOrder['total'], 0, ',', '.') }} telah otomatis dikembalikan ke Saldo Akun Plan2Eat Anda.
+                        </div>
+                    @endif
                 </div>
 
                 <div class="lgn-contact-wrap btl-action-row">
@@ -485,7 +214,20 @@
                             ? route('pelanggan.pesanan-batal', $orderId)
                             : '#';
                         $canCancel = !empty($order['can_cancel']);
+                        $canConfirmComplete = !empty($order['can_confirm_complete']);
                     @endphp
+
+                    @if ($canConfirmComplete && !empty($order['complete_url']))
+                        <form action="{{ $order['complete_url'] }}" method="POST" style="margin: 0; display: inline-block;">
+                            @csrf
+                            <button type="submit" class="lgn-btn-complete">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                                <span>Konfirmasi Pesanan Selesai</span>
+                            </button>
+                        </form>
+                    @endif
 
                     @if ($canCancel)
                         <button
@@ -504,7 +246,7 @@
                             </svg>
                             <span>Batalkan Pesanan</span>
                         </button>
-                    @else
+                    @elseif (! $canConfirmComplete)
                         <button
                             type="button"
                             class="btl-btn-trigger is-disabled"
@@ -520,6 +262,12 @@
                         </button>
                     @endif
                 </div>
+
+                @if (!empty($order['is_pending_cancel']) && !empty($order['cancel_reason']))
+                    <p class="btl-rule-note" style="color: #B45309; font-weight: 600;">
+                        Alasan pengajuan batal: {{ $order['cancel_reason'] }}
+                    </p>
+                @endif
 
                 @if ($canCancel && !empty($order['cancel_deadline_text']))
                     <p class="btl-rule-note is-allowed">
@@ -656,16 +404,26 @@
                                     <span class="lgn-status-pill {{ $ordStatusClass }}">{{ $ordStatusLabel }}</span>
                                 </td>
                                 <td>
-                                    <form action="{{ route('pelanggan.pesanan-reorder', $ord->id_pesanan) }}" method="POST" style="margin: 0; display: inline-block;">
-                                        @csrf
-                                        <button type="submit" class="lgn-btn-reorder">
-                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                                                <polyline points="23 4 23 10 17 10"/>
-                                                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                                    <div class="lgn-action-group">
+                                        <button type="button" class="lgn-btn-review" data-customer-review="{{ $ord->id_pesanan }}">
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                                                <circle cx="12" cy="12" r="3"/>
                                             </svg>
-                                            <span>Pesan lagi</span>
+                                            <span>Tinjau</span>
                                         </button>
-                                    </form>
+
+                                        <form action="{{ route('pelanggan.pesanan-reorder', $ord->id_pesanan) }}" method="POST" style="margin: 0; display: inline-block;">
+                                            @csrf
+                                            <button type="submit" class="lgn-btn-reorder">
+                                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                                    <polyline points="23 4 23 10 17 10"/>
+                                                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                                                </svg>
+                                                <span>Pesan lagi</span>
+                                            </button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         @empty
@@ -680,6 +438,115 @@
             </div>
         </div>
     </section>
+    {{-- Modal Tinjau Pesanan dari Riwayat Pesanan --}}
+    <div class="lgn-review-backdrop is-hidden" id="lgnReviewModal" role="dialog" aria-modal="true" aria-labelledby="lgnReviewDishTitle">
+        <div class="lgn-review-dialog">
+            <button type="button" class="lgn-review-close" id="lgnReviewClose" aria-label="Tutup">&times;</button>
+
+            <div class="lgn-review-card">
+                <div class="lgn-review-schedule">
+                    <span class="lgn-pill-dot"></span>
+                    <span id="lgnReviewSchedule">-</span>
+                </div>
+
+                <div class="lgn-active-main">
+                    <img
+                        id="lgnReviewImg"
+                        src=""
+                        alt="Menu Katering"
+                        class="lgn-product-thumb"
+                        onerror="this.src='https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=400&q=80';"
+                    >
+                    <div class="lgn-product-info">
+                        <div class="lgn-vendor-row">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 9l1.5-5h15L21 9"/>
+                                <path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/>
+                                <path d="M5 12v8h14v-8"/>
+                            </svg>
+                            <span id="lgnReviewMitra">-</span>
+                        </div>
+                        <h3 class="lgn-dish-title" id="lgnReviewDishTitle">-</h3>
+                        <p class="lgn-dish-meta" id="lgnReviewPortion" style="margin-bottom: 0;">-</p>
+                    </div>
+                </div>
+
+                <div class="lgn-progress-box">
+                    <div class="lgn-progress-head">
+                        <span class="lgn-progress-title">Progress</span>
+                        <span class="lgn-progress-status" id="lgnReviewProgressLabel">-</span>
+                    </div>
+
+                    <div class="lgn-stepper" id="lgnReviewStepper" style="--lgn-progress: 0;">
+                        <div class="lgn-stepper-track">
+                            <span class="lgn-stepper-fill"></span>
+                        </div>
+
+                        <div class="lgn-step" data-review-step="1">
+                            <span class="lgn-step-circle">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                            </span>
+                            <span class="lgn-step-label">Prep</span>
+                        </div>
+
+                        <div class="lgn-step" data-review-step="2">
+                            <span class="lgn-step-circle">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                            </span>
+                            <span class="lgn-step-label">Masak</span>
+                        </div>
+
+                        <div class="lgn-step" data-review-step="3">
+                            <span class="lgn-step-circle">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                            </span>
+                            <span class="lgn-step-label">Siap</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lgn-contact-wrap btl-action-row">
+                    <a href="#" class="lgn-btn-contact" id="lgnReviewDetailLink">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <polyline points="14 2 14 8 20 8"/>
+                            <line x1="16" y1="13" x2="8" y2="13"/>
+                            <line x1="16" y1="17" x2="8" y2="17"/>
+                        </svg>
+                        <span>Lihat Detail Pesanan</span>
+                    </a>
+
+                    <form id="lgnReviewCompleteForm" action="#" method="POST" hidden style="margin: 0;">
+                        @csrf
+                        <button type="submit" class="lgn-btn-complete">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="20 6 9 17 4 12"/>
+                            </svg>
+                            <span>Konfirmasi Pesanan Selesai</span>
+                        </button>
+                    </form>
+
+                    <button type="button" class="btl-btn-trigger" id="lgnReviewCancelBtn">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="15" y1="9" x2="9" y2="15"/>
+                            <line x1="9" y1="9" x2="15" y2="15"/>
+                        </svg>
+                        <span id="lgnReviewCancelText">Batalkan Pesanan</span>
+                    </button>
+                </div>
+
+                <p class="btl-rule-note" id="lgnReviewRuleNote" hidden></p>
+            </div>
+        </div>
+    </div>
+
     @include('pelanggan.pembatalan')
 </div>
 @endsection
@@ -687,6 +554,121 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const riwayatCards = @json($riwayatCards ?? []);
+    const reviewModal = document.getElementById('lgnReviewModal');
+    const reviewClose = document.getElementById('lgnReviewClose');
+    const reviewCancelBtn = document.getElementById('lgnReviewCancelBtn');
+    const reviewCompleteForm = document.getElementById('lgnReviewCompleteForm');
+
+    function closeCustomerReviewModal() {
+        if (reviewModal) {
+            reviewModal.classList.add('is-hidden');
+            document.body.style.overflow = '';
+        }
+    }
+
+    function openCustomerReviewModal(orderId) {
+        const data = riwayatCards[orderId];
+        if (!data || !reviewModal) return;
+
+        document.getElementById('lgnReviewSchedule').textContent = data.schedule_label || '-';
+        document.getElementById('lgnReviewImg').src = data.image || '';
+        document.getElementById('lgnReviewMitra').textContent = data.mitra_name || 'Mitra Plan2Eat';
+        document.getElementById('lgnReviewDishTitle').textContent = data.menu_name || 'Menu Katering';
+        const totalFormatted = 'Rp ' + Number(data.total_pembayaran || 0).toLocaleString('id-ID');
+        document.getElementById('lgnReviewPortion').textContent = `${data.portion_detail || '1x Porsi'} • ${totalFormatted} • ${data.metode_pengiriman || 'Diambil'}`;
+        document.getElementById('lgnReviewProgressLabel').textContent = data.progress_label || '-';
+        document.getElementById('lgnReviewDetailLink').href = data.detail_url || '#';
+
+        const step = Number(data.progress_step || 0);
+        const pct = step <= 1 ? 0 : (step === 2 ? 50 : 100);
+        document.getElementById('lgnReviewStepper').style.setProperty('--lgn-progress', String(pct));
+        reviewModal.querySelectorAll('[data-review-step]').forEach(function (el) {
+            const idx = Number(el.dataset.reviewStep);
+            el.classList.toggle('is-done', step > 0 && idx <= step);
+        });
+
+        const canConfirmComplete = Boolean(data.can_confirm_complete && data.complete_url);
+        if (reviewCompleteForm) {
+            if (canConfirmComplete) {
+                reviewCompleteForm.setAttribute('action', data.complete_url);
+                reviewCompleteForm.hidden = false;
+            } else {
+                reviewCompleteForm.setAttribute('action', '#');
+                reviewCompleteForm.hidden = true;
+            }
+        }
+
+        const ruleNote = document.getElementById('lgnReviewRuleNote');
+        const cancelText = document.getElementById('lgnReviewCancelText');
+
+        if (data.can_cancel) {
+            reviewCancelBtn.hidden = false;
+            reviewCancelBtn.disabled = false;
+            reviewCancelBtn.classList.remove('is-disabled');
+            reviewCancelBtn.title = '';
+            reviewCancelBtn.setAttribute('data-action', data.cancel_url || '#');
+            reviewCancelBtn.setAttribute('data-menu', data.menu_name || '');
+            reviewCancelBtn.setAttribute('data-mitra', data.mitra_name || '');
+            reviewCancelBtn.setAttribute('data-deadline', data.cancel_deadline_text || '');
+            cancelText.textContent = 'Batalkan Pesanan';
+
+            if (data.cancel_deadline_text) {
+                ruleNote.textContent = data.cancel_deadline_text;
+                ruleNote.className = 'btl-rule-note is-allowed';
+                ruleNote.hidden = false;
+            } else {
+                ruleNote.hidden = true;
+            }
+        } else {
+            reviewCancelBtn.hidden = canConfirmComplete;
+            reviewCancelBtn.disabled = true;
+            reviewCancelBtn.classList.add('is-disabled');
+            reviewCancelBtn.title = data.cancel_disabled_reason || 'Pesanan tidak dapat dibatalkan';
+            cancelText.textContent = data.is_pending_cancel ? 'Menunggu Konfirmasi UMKM' : 'Batalkan Pesanan';
+
+            const noteMsg = canConfirmComplete
+                ? 'Pesanan sudah siap. Klik Konfirmasi Pesanan Selesai setelah pesanan Anda terima.'
+                : (data.is_pending_cancel && data.cancel_reason
+                    ? 'Menunggu konfirmasi pembatalan UMKM — Alasan: ' + data.cancel_reason
+                    : (data.cancel_disabled_reason || ''));
+            if (noteMsg) {
+                ruleNote.textContent = noteMsg;
+                ruleNote.className = 'btl-rule-note';
+                ruleNote.hidden = false;
+            } else {
+                ruleNote.hidden = true;
+            }
+        }
+
+        reviewModal.classList.remove('is-hidden');
+        document.body.style.overflow = 'hidden';
+    }
+
+    document.querySelectorAll('[data-customer-review]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            openCustomerReviewModal(btn.dataset.customerReview);
+        });
+    });
+
+    reviewCancelBtn?.addEventListener('click', function () {
+        if (reviewCancelBtn.disabled) return;
+        closeCustomerReviewModal();
+        if (typeof openCancelModal === 'function') {
+            openCancelModal(reviewCancelBtn);
+        }
+    });
+
+    reviewClose?.addEventListener('click', closeCustomerReviewModal);
+    reviewModal?.addEventListener('click', function (e) {
+        if (e.target === reviewModal) closeCustomerReviewModal();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && reviewModal && !reviewModal.classList.contains('is-hidden')) {
+            closeCustomerReviewModal();
+        }
+    });
+
     const dayCards = document.querySelectorAll('#lgnCalendarGrid .lgn-day-card');
     const selectedDateLabel = document.getElementById('lgnSelectedDateLabel');
     const cardsContainer = document.getElementById('lgnDayCardsContainer');

@@ -130,11 +130,16 @@ class OrderService
 
         $allOrders = Pesanan::with(['umkm', 'detailPesanan.menu'])
             ->where('id_user', $userId)
-            ->where('status_pesanan', '!=', 'dibatalkan')
+            ->whereNotIn('status_pesanan', ['selesai', 'dibatalkan'])
             ->orderBy('id_pesanan', 'desc')
             ->get();
 
         $upcomingOrToday = $allOrders->filter(function (Pesanan $order) use ($todayStr): bool {
+            $statusLower = strtolower((string) $order->status_pesanan);
+            if (in_array($statusLower, ['selesai', 'dibatalkan'], true)) {
+                return false;
+            }
+
             $mulai = $order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->toDateString() : null;
             $selesai = $order->tgl_selesai ? Carbon::parse($order->tgl_selesai)->toDateString() : $mulai;
 
@@ -142,12 +147,10 @@ class OrderService
         });
 
         $order = $upcomingOrToday->first(function (Pesanan $o) use ($todayStr): bool {
-            $statusLower = strtolower((string) $o->status_pesanan);
             $mulai = $o->tgl_mulai ? Carbon::parse($o->tgl_mulai)->toDateString() : null;
 
-            return $statusLower !== 'selesai' && $mulai !== null && $mulai <= $todayStr;
+            return $mulai !== null && $mulai <= $todayStr;
         })
-            ?? $upcomingOrToday->first(fn (Pesanan $o): bool => strtolower((string) $o->status_pesanan) !== 'selesai')
             ?? $upcomingOrToday->first();
 
         if (! $order) {
@@ -203,10 +206,83 @@ class OrderService
             'portion_detail' => $portionDetail,
             'badge_text'     => $isMealPlan ? 'Pesanan Meal Plan' : ($isFlashSale ? 'Flash Sale' : 'Pesanan Hari Ini'),
             'image'          => $fotoUrl,
-            'progress_step'  => $progressStep,
-            'progress_label' => $progressLabel,
-            'detail_url'     => route('pelanggan.pesanan-detail', $order->id_pesanan),
+            'progress_step'        => $progressStep,
+            'progress_label'       => $progressLabel,
+            'is_pending_cancel'    => $order->isPendingCancellation(),
+            'can_confirm_complete' => ($statusLower === 'siap diambil' && ! $order->isPendingCancellation()),
+            'complete_url'         => route('pelanggan.pesanan-selesai', $order->id_pesanan),
+            'detail_url'           => route('pelanggan.pesanan-detail', $order->id_pesanan),
         ];
+    }
+
+    /**
+     * Mengambil daftar pesanan terbaru yang dibatalkan langsung oleh UMKM agar dapat diinformasikan ke pelanggan
+     * di halaman Beranda maupun Langganan tanpa membutuhkan konfirmasi pelanggan.
+     *
+     * @return list<array{
+     *   id_pesanan: int|string,
+     *   mitra_name: string,
+     *   menu_name: string,
+     *   portion_detail: string,
+     *   image: string,
+     *   total: float,
+     *   catatan: string,
+     *   tgl_mulai: string,
+     *   detail_url: string
+     * }>
+     */
+    public function getUmkmCancelledNoticesForUser(int|string|null $userId): array
+    {
+        if (! $userId) {
+            return [];
+        }
+
+        $cutoffDate = Carbon::now('Asia/Jakarta')->subDays(2)->toDateString();
+
+        return Pesanan::with(['umkm', 'detailPesanan.menu'])
+            ->where('id_user', $userId)
+            ->where('status_pesanan', 'dibatalkan')
+            ->where('catatan', 'like', Pesanan::CANCELLED_BY_UMKM_PREFIX . '%')
+            ->orderBy('id_pesanan', 'desc')
+            ->take(5)
+            ->get()
+            ->filter(function (Pesanan $order) use ($cutoffDate): bool {
+                $endDate = $order->tgl_selesai
+                    ? Carbon::parse($order->tgl_selesai)->toDateString()
+                    : ($order->tgl_mulai ? Carbon::parse($order->tgl_mulai)->toDateString() : null);
+
+                return $endDate === null || $endDate >= $cutoffDate;
+            })
+            ->map(function (Pesanan $order): array {
+                $firstDetail = $order->detailPesanan->first();
+                $firstMenu = $firstDetail?->menu;
+                $extraCount = max(0, $order->detailPesanan->count() - 1);
+                $portionDetail = ($firstDetail?->kuantitas ?? 1) . 'x Porsi';
+                if ($extraCount > 0) {
+                    $portionDetail .= " (+{$extraCount} menu lainnya)";
+                }
+
+                $fotoUrl = Menu::resolveFotoUrl(
+                    $firstMenu?->foto_menu,
+                    'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=400&q=80'
+                );
+
+                return [
+                    'id_pesanan'     => $order->id_pesanan,
+                    'mitra_name'     => $order->umkm->nama_vendor ?? 'Mitra Plan2Eat',
+                    'menu_name'      => $firstMenu?->nama_makanan ?? 'Menu Katering',
+                    'portion_detail' => $portionDetail,
+                    'image'          => $fotoUrl,
+                    'total'          => (float) $order->total_pembayaran,
+                    'catatan'        => $order->getEffectiveCancellationReason() ?: 'Dibatalkan oleh mitra UMKM',
+                    'tgl_mulai'      => $order->tgl_mulai
+                        ? Carbon::parse($order->tgl_mulai)->locale('id')->translatedFormat('d M Y')
+                        : '-',
+                    'detail_url'     => route('pelanggan.pesanan-detail', $order->id_pesanan),
+                ];
+            })
+            ->values()
+            ->all();
     }
 }
 

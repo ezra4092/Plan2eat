@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\JenisMenu;
+use App\Models\Ulasan;
 use App\Models\Umkm;
 use App\Models\User;
+use App\Services\MediaStorageService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +47,18 @@ class DataMasterController extends Controller
             ->get()
             ->keyBy('id_umkm');
 
+        $umkmIds = $umkmTerverifikasi->pluck('id_umkm')->all();
+        $ulasanByUmkm = empty($umkmIds)
+            ? collect()
+            : Ulasan::with(['user', 'pesanan.detailPesanan.menu'])
+                ->whereHas('pesanan', function ($q) use ($umkmIds): void {
+                    $q->whereIn('id_umkm', $umkmIds);
+                })
+                ->orderByDesc('timestamp')
+                ->orderByDesc('id_ulasan')
+                ->get()
+                ->groupBy(fn (Ulasan $ulasan): int => (int) ($ulasan->pesanan?->id_umkm ?? 0));
+
         foreach ($umkmTerverifikasi as $umkm) {
             $umkm->total_pesanan = (int) ($pesananCountsByUmkm[$umkm->id_umkm] ?? 0);
             $uStat = $ulasanStatsByUmkm->get($umkm->id_umkm);
@@ -51,6 +66,31 @@ class DataMasterController extends Controller
             $umkm->rating_display = $umkm->total_ulasan > 0
                 ? round((float) $uStat->avg_rating, 1)
                 : round((float) ($umkm->rating ?? 0), 1);
+
+            $umkm->ulasan_list = ($ulasanByUmkm->get((int) $umkm->id_umkm) ?? collect())
+                ->map(function (Ulasan $u): array {
+                    $order = $u->pesanan;
+                    $firstDetail = $order?->detailPesanan?->first();
+                    $menuName = $firstDetail?->menu?->nama_makanan ?? 'Menu Katering';
+                    $extraCount = max(0, ($order?->detailPesanan?->count() ?? 0) - 1);
+                    if ($extraCount > 0) {
+                        $menuName .= " (+{$extraCount} menu lainnya)";
+                    }
+
+                    return [
+                        'id_ulasan'      => $u->id_ulasan,
+                        'nama_pelanggan' => $u->user?->nama_lengkap ?? 'Pelanggan',
+                        'rating'         => (int) ($u->rating ?? 0),
+                        'ulasan'         => trim((string) ($u->ulasan ?? '')),
+                        'foto_ulasan'    => $u->foto_ulasan ? MediaStorageService::resolveUrl($u->foto_ulasan) : null,
+                        'menu_summary'   => $menuName,
+                        'tanggal'        => $u->timestamp
+                            ? Carbon::parse($u->timestamp)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y, H:i') . ' WIB'
+                            : '-',
+                    ];
+                })
+                ->values()
+                ->all();
         }
 
         $pelangganList = User::whereRaw("LOWER(CAST(role AS TEXT)) = 'pelanggan'")
