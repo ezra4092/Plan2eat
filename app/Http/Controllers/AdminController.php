@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use App\Models\Umkm;
 use App\Models\User;
@@ -216,79 +215,6 @@ class AdminController extends Controller
     }
 
     /**
-     * Tampilan Manajemen Pengguna & UMKM (Master Data)
-     */
-    public function pengguna(Request $request)
-    {
-        // Mulai query, tapi kecualikan role 'admin'
-        $query = User::leftJoin('umkm', 'users.id_user', '=', 'umkm.id_user')
-            ->select('users.*', 'umkm.nama_vendor', 'umkm.status_verifikasi')
-            ->where('users.role', '!=', 'admin'); 
-
-        // Jika ada filter role (misalnya parameter ?role=umkm dari card dashboard)
-        if ($request->has('role')) {
-            $query->where('users.role', $request->role);
-        }
-
-        $users = $query->get();
-
-        return view('admin.pengguna', compact('users'));
-    }
-
-    /**
-     * Halaman Daftar Ulasan (Monitoring & Moderasi)
-     */
-    public function ulasan(Request $request)
-    {
-        $query = DB::table('ulasan')
-            ->join('users', 'ulasan.id_user', '=', 'users.id_user')
-            ->join('pesanan', 'ulasan.id_pesanan', '=', 'pesanan.id_pesanan')
-            ->join('umkm', 'pesanan.id_umkm', '=', 'umkm.id_umkm')
-            // Join ke users lagi khusus untuk akun si UMKM (untuk cek status suspend)
-            ->join('users as umkm_user', 'umkm.id_user', '=', 'umkm_user.id_user') 
-            ->select(
-                'ulasan.*', 
-                'users.nama_lengkap as nama_pengguna', 
-                'umkm.nama_vendor',
-                'umkm.id_user as id_user_umkm', // Ambil ID User UMKM untuk fitur suspend
-                'umkm_user.is_suspended' // Cek apakah akun UMKM sedang disuspend
-            )
-            ->orderBy('ulasan.timestamp', 'desc');
-
-        // Filter Rating Rendah (Bintang 1 sampai 3)
-        if ($request->input('filter') == 'rendah') {
-            $query->where('ulasan.rating', '<=', 3);
-        }
-
-        $detailUlasan = $query->get();
-
-        return view('admin.ulasan', compact('detailUlasan'));
-    }
-
-    /**
-     * Fungsi Hapus Ulasan Tidak Pantas
-     */
-    public function hapusUlasan($id_ulasan)
-    {
-        // Pastikan primary key tabel ulasan kamu bernama 'id_ulasan'
-        DB::table('ulasan')->where('id_ulasan', $id_ulasan)->delete();
-        
-        return back()->with('deleted', 'Ulasan tidak pantas berhasil dihapus.');
-    }
-
-    public function transaksi()
-    {
-        $transaksiPerUmkm = DB::table('pesanan')
-            ->join('umkm', 'pesanan.id_umkm', '=', 'umkm.id_umkm')
-            ->select('umkm.nama_vendor', DB::raw('COUNT(pesanan.id_pesanan) as jumlah_pesanan'), DB::raw('SUM(pesanan.total_pembayaran) as total_pendapatan'))
-            ->where('pesanan.status_pesanan', 'selesai')
-            ->groupBy('umkm.id_umkm', 'umkm.nama_vendor')
-            ->get();
-
-        return view('admin.transaksi', compact('transaksiPerUmkm'));
-    }
-
-    /**
      * Halaman Laporan Platform Admin:
      * - Total GMV (SUM total_pembayaran untuk status selesai)
      * - Pendapatan Aplikasi (SUM biaya_admin untuk status selesai)
@@ -479,35 +405,5 @@ class AdminController extends Controller
             'rekapUmkm',
             'daftarTransaksi'
         );
-    }
-
-    /**
-     * Fungsi Suspend / Aktivasi Akun selama 3 hari.
-     */
-    public function toggleSuspend(int|string $id_user): RedirectResponse
-    {
-        $user = User::with('umkm')->findOrFail($id_user);
-
-        if (! $user->isCurrentlySuspended()) {
-            $user->suspendForDays(3);
-            $untilLabel = $user->getSuspendedUntilAt()?->locale('id')->translatedFormat('d M Y, H:i') . ' WIB';
-            $pesan = "Akun berhasil ditangguhkan selama 3 hari (hingga {$untilLabel}).";
-        } else {
-            $user->unsuspend();
-            $pesan = 'Akun berhasil diaktivasi kembali.';
-        }
-
-        return back()->with('success', $pesan);
-    }
-
-    /**
-     * Fungsi Hapus Pengguna
-     */
-    public function hapusPengguna($id_user)
-    {
-        $user = User::findOrFail($id_user);
-        $user->delete(); // Ini akan cascade delete UMKM dan pesanan sesuai migrasi kamu
-
-        return back()->with('deleted', 'Pengguna berhasil dihapus permanen.');
     }
 }

@@ -1,0 +1,368 @@
+================================================================================
+PANDUAN LOGIKA CONTROLLER & PADANAN QUERY SQL (POSTGRESQL / PGADMIN)
+PROYEK PLAN2EAT
+================================================================================
+
+CATATAN PENTING SKEMA TERBARU (WAJIB DIPERHATIKAN SAAT TES PGADMIN):
+1. Tabel `detail_pesanan` TIDAK memiliki kolom `harga_satuan`.
+   Kolom yang ada: id_detail, id_pesanan, id_menu, id_flash_sale, kuantitas, waktu, subtotal.
+2. Tabel `menu` TIDAK memiliki `id_plan` atau `kategori_waktu`.
+   Kolom kategori yang dipakai adalah `jenis_menu` (FK ke `jenis_menu.id`) dan `status` (boolean).
+3. Tabel `ulasan` TIDAK memiliki `id_umkm`.
+   Untuk mencari ulasan milik suatu UMKM harus melakukan JOIN ke tabel `pesanan`.
+4. Tabel `umkm` TIDAK memiliki `metode_pembayaran` (sudah dihapus).
+   Metode pembayaran dicatat pada tabel `pesanan`.
+
+================================================================================
+BAGIAN 1: DAFTAR FUNGSI CONTROLLER & PADANAN QUERY SQL (POSTGRESQL)
+================================================================================
+
+--------------------------------------------------------------------------------
+A. MODUL AUTENTIKASI & PROFIL KESEHATAN
+--------------------------------------------------------------------------------
+
+1. Login / Cari User Berdasarkan Email
+   Controller : AuthController::login()
+   Logika     : Mengambil data user berdasarkan email yang dinormalisasi (huruf
+                kecil & tanpa spasi berlebih) sebelum verifikasi password.
+
+   SELECT id_user, nama_lengkap, email, role, is_suspended
+   FROM users
+   WHERE LOWER(TRIM(email)) = LOWER(TRIM('pelanggan@plan2eat.test'));
+
+
+2. Tampilkan, Tambah, Ubah & Reset Profil Kesehatan
+   Controller : ProfilKesehatanController (index, store, update, destroy) &
+                AuthController::storePersonalisasi()
+   Logika     : Mengambil profil user yang login (LEFT JOIN agar tetap tampil
+                meski profil belum diisi), menyimpan data personalisasi (alergi
+                dalam format JSON), mengubah kolom atau mengosongkannya (NULL).
+
+   -- Tampilkan profil user + akun
+   SELECT u.nama_lengkap, u.no_hp, pk.riwayat_alergi, pk.jenis_diet, pk.batas_budget
+   FROM users u
+   LEFT JOIN profil_kesehatan pk ON u.id_user = pk.id_user
+   WHERE u.id_user = 2;
+
+   -- Tambah data profil kesehatan baru
+   INSERT INTO profil_kesehatan (id_user, riwayat_alergi, jenis_diet, catatan_khusus, batas_budget)
+   VALUES (2, '["Seafood","Gluten"]'::json, 'Halal, Low Calorie', 'Tidak terlalu pedas', 35000);
+
+   -- Ubah / kosongkan atribut nullable (misal menghapus riwayat alergi)
+   UPDATE profil_kesehatan
+   SET riwayat_alergi = NULL, batas_budget = 40000
+   WHERE id_profil = 1 AND id_user = 2;
+
+   -- Hapus seluruh profil kesehatan
+   DELETE FROM profil_kesehatan
+   WHERE id_profil = 1 AND id_user = 2;
+
+
+--------------------------------------------------------------------------------
+B. MODUL KATALOG MENU, MITRA UMKM & FLASH SALE
+--------------------------------------------------------------------------------
+
+3. Beranda Pelanggan: Daftar Menu Aktif dari UMKM Buka & Tidak Ditangguhkan
+   Controller : MenuController::berandaPelanggan()
+   Logika     : Menampilkan menu dengan status aktif (TRUE), stok > 0, berasal
+                dari UMKM yang sudah terverifikasi ('disetujui'), sedang 'Buka',
+                dan akun pemiliknya tidak sedang ditangguhkan (is_suspended).
+
+   SELECT m.id_menu, m.nama_makanan, m.harga_normal, m.stok_harian, m.kandungan_kalori,
+          u.nama_vendor, COALESCE(jm.nama, 'Menu Satuan') AS kategori
+   FROM menu m
+   JOIN umkm u ON m.id_umkm = u.id_umkm
+   JOIN users usr ON u.id_user = usr.id_user
+   LEFT JOIN jenis_menu jm ON m.jenis_menu = jm.id
+   WHERE m.status = TRUE
+     AND m.stok_harian > 0
+     AND LOWER(u.status_verifikasi::text) = 'disetujui'
+     AND LOWER(u.status_operasional::text) = 'buka'
+     AND (usr.is_suspended = FALSE OR usr.is_suspended IS NULL)
+   ORDER BY m.id_menu DESC;
+
+
+4. Daftar Mitra UMKM + Harga Termurah & Rata-Rata Rating
+   Controller : UmkmController::pelangganMitra()
+   Logika     : Menampilkan mitra yang disetujui beserta harga menu termurahnya,
+                jumlah ulasan, dan rata-rata rating dari tabel ulasan (lewat pesanan).
+
+   SELECT u.id_umkm, u.nama_vendor, u.status_operasional,
+          MIN(CASE WHEN m.status = TRUE AND m.stok_harian > 0 THEN m.harga_normal END) AS harga_mulai,
+          COUNT(DISTINCT ul.id_ulasan) AS total_ulasan,
+          COALESCE(ROUND(AVG(ul.rating), 1), u.rating) AS rating_aktual
+   FROM umkm u
+   LEFT JOIN menu m ON u.id_umkm = m.id_umkm
+   LEFT JOIN pesanan p ON u.id_umkm = p.id_umkm
+   LEFT JOIN ulasan ul ON p.id_pesanan = ul.id_pesanan
+   WHERE LOWER(u.status_verifikasi::text) = 'disetujui'
+   GROUP BY u.id_umkm, u.nama_vendor, u.status_operasional, u.rating;
+
+
+5. Promo Flash Sale Aktif Hari Ini
+   Controller : FlashSaleController::berandaPelanggan() & MenuController::show()
+   Logika     : Mengambil daftar flash sale untuk tanggal hari ini (CURRENT_DATE)
+                yang sisa stok promonya masih > 0 dan menunya aktif.
+
+   SELECT fs.id_flash_sale, m.nama_makanan, u.nama_vendor,
+          m.harga_normal, fs.harga_diskon, fs.stok_sisa, fs.waktu_mulai, fs.waktu_selesai
+   FROM flash_sale fs
+   JOIN menu m ON fs.id_menu = m.id_menu
+   JOIN umkm u ON m.id_umkm = u.id_umkm
+   WHERE fs.tgl_flash_sale = CURRENT_DATE
+     AND fs.stok_sisa > 0
+     AND m.status = TRUE;
+
+
+6. Manajemen Menu & Toggle Stok UMKM (CRUD)
+   Controller : MenuController (store, update, updateStok, destroy)
+   Logika     : UMKM menambah menu baru, mengubah stok harian / status aktif,
+                atau menghapus menu miliknya sendiri.
+
+   -- Tambah menu baru
+   INSERT INTO menu (id_umkm, jenis_menu, nama_makanan, harga_normal, stok_harian, kandungan_kalori, status)
+   VALUES (1, NULL, 'Nasi Bakar Ayam Kemangi', 18000, 20, 480, TRUE);
+
+   -- Toggle stok/status habis -> tersedia
+   UPDATE menu
+   SET stok_harian = 10, status = TRUE
+   WHERE id_menu = 1 AND id_umkm = 1;
+
+   -- Hapus menu milik UMKM
+   DELETE FROM menu
+   WHERE id_menu = 1 AND id_umkm = 1;
+
+
+--------------------------------------------------------------------------------
+C. MODUL MEAL PLAN
+--------------------------------------------------------------------------------
+
+7. Lihat Meal Plan Beserta Jadwal Harian & Menu
+   Controller : MealPlanController::index()
+   Logika     : Menampilkan rencana makan milik pelanggan yang login beserta rincian
+                jadwal makan dan nama makanannya (JOIN 3 tabel).
+
+   SELECT mp.id_plan, mp.judul_plan, dmp.jadwal_makan, dmp.waktu_makan,
+          m.nama_makanan, m.harga_normal
+   FROM meal_plan mp
+   JOIN detail_meal_plan dmp ON mp.id_plan = dmp.id_plan
+   JOIN menu m ON dmp.id_menu = m.id_menu
+   WHERE mp.id_user = 2
+   ORDER BY dmp.jadwal_makan ASC;
+
+
+--------------------------------------------------------------------------------
+D. MODUL TRANSAKSI PESANAN, STATUS & PEMBATALAN
+--------------------------------------------------------------------------------
+
+8. Checkout / Buat Pesanan Atomik + Kurangi Stok + Biaya Admin 5%
+   Controller : PesananController::store() -> OrderService::buatPesanan()
+   Logika     : Dalam satu transaksi (BEGIN ... COMMIT), sistem menyimpan header
+                pesanan, menyimpan item ke detail_pesanan, dan langsung mengurangi
+                stok menu reguler (atau stok_sisa flash sale).
+
+   BEGIN;
+
+   INSERT INTO pesanan (
+       id_user, id_umkm, id_plan, status_pesanan,
+       total_pembayaran, biaya_admin, dana_dicairkan,
+       tgl_mulai, metode_pembayaran, metode_pengiriman, jadwal_pengiriman, waktu_pembayaran
+   ) VALUES (
+       2, 1, NULL, 'persiapan',
+       35700, 1700, FALSE,
+       NOW(), 'QRIS', 'Ambil di Tempat', NOW(), NOW()
+   ) RETURNING id_pesanan;
+
+   INSERT INTO detail_pesanan (id_pesanan, id_menu, id_flash_sale, kuantitas, waktu, subtotal)
+   VALUES (1, 1, NULL, 2, '12:00:00', 34000);
+
+   UPDATE menu
+   SET stok_harian = stok_harian - 2
+   WHERE id_menu = 1 AND stok_harian >= 2;
+
+   COMMIT;
+
+
+9. Daftar Pesanan Masuk UMKM + Rincian Item
+   Controller : PesananController::pesananMasuk()
+   Logika     : Menampilkan pesanan yang sedang berjalan ('persiapan', 'masak',
+                'siap diambil') untuk UMKM tertentu beserta nama pelanggan dan item.
+
+   SELECT p.id_pesanan, u.nama_lengkap AS pelanggan, p.status_pesanan, p.total_pembayaran,
+          m.nama_makanan, dp.kuantitas, dp.waktu, dp.subtotal
+   FROM pesanan p
+   JOIN users u ON p.id_user = u.id_user
+   JOIN detail_pesanan dp ON p.id_pesanan = dp.id_pesanan
+   JOIN menu m ON dp.id_menu = m.id_menu
+   WHERE p.id_umkm = 1
+     AND p.status_pesanan IN ('persiapan', 'masak', 'siap diambil')
+   ORDER BY p.id_pesanan DESC;
+
+
+10. Update Status Pesanan UMKM & Konfirmasi Selesai Pelanggan
+    Controller : PesananController::updateStatus() & konfirmasiSelesai()
+    Logika     : UMKM mengubah status bertahap (persiapan -> masak -> siap diambil),
+                 kemudian pelanggan menekan tombol selesai ('selesai').
+
+    -- UMKM mengubah status pesanan
+    UPDATE pesanan
+    SET status_pesanan = 'masak'
+    WHERE id_pesanan = 4 AND id_umkm = 3;
+
+    -- Pelanggan mengonfirmasi pesanan diterima
+    UPDATE pesanan
+    SET status_pesanan = 'selesai'
+    WHERE id_pesanan = 7 AND id_user = 2 AND status_pesanan = 'siap diambil';
+
+
+11. Pembatalan Pesanan + Pengembalian Stok + Refund Saldo Pelanggan
+    Controller : PembatalanController::konfirmasiUmkm() & batalDariUmkm()
+    Logika     : Dalam satu transaksi, ubah status menjadi 'dibatalkan', kembalikan
+                 stok menu/flash sale, dan tambahkan total_pembayaran ke saldo user.
+
+    BEGIN;
+
+    UPDATE pesanan
+    SET status_pesanan = 'dibatalkan', catatan = 'Dibatalkan oleh UMKM: stok habis'
+    WHERE id_pesanan = 5 AND id_umkm = 4;
+
+    -- Kembalikan stok (jika item reguler update menu.stok_harian; jika flash sale update flash_sale.stok_sisa)
+    UPDATE menu
+    SET stok_harian = stok_harian + 1
+    WHERE id_menu = 19;
+
+    -- Refund saldo ke akun pelanggan
+    UPDATE users
+    SET saldo = saldo + 18900
+    WHERE id_user = 7;
+
+    COMMIT;
+
+
+--------------------------------------------------------------------------------
+E. MODUL KEUANGAN UMKM, ULASAN & ADMIN
+--------------------------------------------------------------------------------
+
+12. Hitung Saldo Tertahan & Pencairan Dana UMKM
+    Controller : LaporanKeuanganController::index() & cairkanDana()
+    Logika     : Menghitung pendapatan bersih (total_pembayaran - biaya_admin) dari
+                 pesanan valid yang dana_dicairkan = FALSE dan bukan pengajuan batal.
+
+    -- Cek saldo tertahan
+    SELECT p.id_umkm, u.nama_vendor,
+           COUNT(p.id_pesanan) AS jumlah_order_tertahan,
+           COALESCE(SUM(p.total_pembayaran - p.biaya_admin), 0) AS saldo_tertahan
+    FROM pesanan p
+    JOIN umkm u ON p.id_umkm = u.id_umkm
+    WHERE p.id_umkm = 2
+      AND p.dana_dicairkan = FALSE
+      AND p.status_pesanan NOT IN ('dibatalkan', 'menunggu pembayaran')
+      AND (p.catatan IS NULL OR p.catatan NOT LIKE '[PENGAJUAN_BATAL] %')
+    GROUP BY p.id_umkm, u.nama_vendor;
+
+
+13. Kirim Ulasan Pelanggan & Moderasi Ulasan Rendah Admin
+    Controller : UlasanController::store() & AdminController::ulasan()
+    Logika     : Pelanggan hanya bisa mengulas pesanan berstatus 'selesai' dan 1x per
+                 pesanan. Admin memantau ulasan dengan rating <= 3.
+
+    -- Tampilkan ulasan rating rendah beserta nama pelanggan dan nama vendor
+    SELECT ul.id_ulasan, pel.nama_lengkap AS pelanggan, um.nama_vendor,
+           ul.rating, ul.ulasan, ul."timestamp"
+    FROM ulasan ul
+    JOIN users pel ON ul.id_user = pel.id_user
+    JOIN pesanan p ON ul.id_pesanan = p.id_pesanan
+    JOIN umkm um ON p.id_umkm = um.id_umkm
+    WHERE ul.rating <= 3
+    ORDER BY ul."timestamp" DESC;
+
+
+14. Verifikasi UMKM, Suspend Akun 3 Hari & Laporan GMV Admin
+    Controller : VerifikasiUmkmController::update(), AdminController::toggleSuspend(),
+                 AdminController::getLaporanData()
+    Logika     : Admin menyetujui/menolak UMKM, menangguhkan akun selama 3 hari, dan
+                 menarik rekap GMV serta pendapatan biaya admin dari pesanan selesai.
+
+    -- Setujui pendaftaran UMKM
+    UPDATE umkm
+    SET status_verifikasi = 'disetujui', catatan = NULL
+    WHERE id_umkm = 1;
+
+    -- Suspend akun 3 hari (PostgreSQL)
+    UPDATE users
+    SET is_suspended = TRUE, suspended_until = NOW() + INTERVAL '3 days'
+    WHERE id_user = 4;
+
+    -- Rekap GMV & Pendapatan Biaya Admin per UMKM untuk pesanan selesai
+    SELECT u.id_umkm, u.nama_vendor,
+           COUNT(p.id_pesanan) AS total_order,
+           COALESCE(SUM(p.total_pembayaran), 0) AS total_gmv,
+           COALESCE(SUM(p.biaya_admin), 0) AS total_biaya_admin
+    FROM pesanan p
+    JOIN umkm u ON p.id_umkm = u.id_umkm
+    WHERE LOWER(p.status_pesanan::text) = 'selesai'
+    GROUP BY u.id_umkm, u.nama_vendor
+    ORDER BY total_gmv DESC;
+
+
+
+================================================================================
+BAGIAN 2: 10 SOAL LATIHAN PERINTAH SQL (DIKERJAKAN SENDIRI DI PGADMIN)
+================================================================================
+
+Kerjakan soal berikut berdasarkan skema tabel aktual Plan2Eat (tanpa melihat kunci jawaban):
+
+1. (SELECT + WHERE + ORDER BY)
+   Tampilkan nama_makanan, harga_normal, dan stok_harian dari tabel menu yang
+   berstatus aktif (TRUE), stoknya masih lebih dari 15, dan harganya di bawah
+   atau sama dengan 25000, diurutkan dari harga termurah ke termahal.
+
+2. (JOIN 2 Tabel + Filtering)
+   Tampilkan daftar menu beserta nama warungnya (nama_vendor) dan nama jenis
+   menunya (jenis_menu.nama), termasuk menu satuan yang tidak memiliki jenis menu
+   (jenis_menu bernilai NULL), khusus untuk UMKM dengan status_verifikasi = 'disetujui'.
+
+3. (JOIN + Kondisi Tanggal)
+   Tampilkan semua promo flash sale yang sedang berlangsung pada hari ini
+   (CURRENT_DATE) dan stok_sisa > 0, berisi kolom nama_makanan, nama_vendor,
+   harga_normal, harga_diskon, serta hitung selisih potongannya sebagai kolom
+   baru bernama hemat.
+
+4. (JOIN 3 Tabel — Meal Plan)
+   Tampilkan seluruh rencana makan (judul_plan, jadwal_makan, waktu_makan,
+   nama_makanan) milik user dengan email = 'pelanggan@plan2eat.test', diurutkan
+   berdasarkan jadwal_makan paling awal.
+
+5. (Agregasi COUNT, SUM, GROUP BY)
+   Hitung berapa jumlah pesanan dan total pendapatan bersih
+   (SUM(total_pembayaran - biaya_admin)) yang dimiliki masing-masing UMKM
+   (nama_vendor) untuk pesanan yang berstatus 'selesai'. Urutkan dari
+   pendapatan bersih terbesar.
+
+6. (Agregasi + HAVING)
+   Tampilkan id_umkm, nama_vendor, rata-rata rating ulasan (AVG(rating)), dan
+   jumlah ulasannya untuk UMKM yang sudah memiliki minimal 2 ulasan dengan
+   rata-rata rating di atas 3.5.
+   (Ingat: tabel ulasan terhubung ke umkm lewat tabel pesanan)
+
+7. (Subquery / NOT IN)
+   Tampilkan daftar menu (id_menu, nama_makanan, harga_normal) yang belum pernah
+   dipesan sama sekali oleh pelanggan (tidak muncul di tabel detail_pesanan).
+
+8. (DML INSERT)
+   Tambahkan 1 data kategori baru ke tabel jenis_menu dengan nama
+   'Paket Sarapan Hemat', lalu tambahkan 1 menu baru untuk UMKM dengan id_umkm = 1
+   menggunakan kategori tersebut (harga_normal = 13000, stok_harian = 25,
+   kandungan_kalori = 390, status = TRUE).
+
+9. (DML UPDATE dengan Kondisi)
+   Admin memutuskan menangguhkan akun user dengan id_user = 5 selama 3 hari mulai
+   sekarang (NOW() + INTERVAL '3 days'), sekaligus mengubah status_operasional
+   toko miliknya di tabel umkm menjadi 'Tutup'. Tuliskan 2 perintah UPDATE-nya.
+
+10. (Transaction BEGIN ... COMMIT)
+    Simulasikan proses pencairan dana untuk UMKM id_umkm = 2 dalam satu blok
+    transaksi PostgreSQL: ubah dana_dicairkan menjadi TRUE pada semua pesanan
+    milik UMKM tersebut yang belum dicairkan dan statusnya bukan 'dibatalkan'
+    atau 'menunggu pembayaran', lalu tambahkan saldo UMKM tersebut di tabel umkm
+    berdasarkan total (total_pembayaran - biaya_admin) dari pesanan-pesanan tadi.

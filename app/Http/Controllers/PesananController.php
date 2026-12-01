@@ -736,33 +736,6 @@ class PesananController extends Controller
     }
 
     /**
-     * Menampilkan detail pesanan masuk milik UMKM.
-     */
-    public function detailPesananMasuk(int|string $id_pesanan): JsonResponse|View
-    {
-        $idUser = Auth::id();
-        $umkm = $idUser ? Umkm::where('id_user', $idUser)->first() : null;
-
-        $query = Pesanan::with(['user', 'umkm', 'detailPesanan.menu', 'detailPesanan.flashSale'])
-            ->where('id_pesanan', $id_pesanan);
-
-        if ($umkm) {
-            $query->where('id_umkm', $umkm->id_umkm);
-        }
-
-        $pesanan = $query->firstOrFail();
-
-        if (request()->expectsJson() || request()->ajax()) {
-            return response()->json([
-                'success' => true,
-                'data' => $pesanan,
-            ]);
-        }
-
-        return view('pelanggan.detail_pesanan', compact('pesanan'));
-    }
-
-    /**
      * Memperbarui status pesanan UMKM (persiapan -> masak -> siap diambil -> selesai).
      */
     public function updateStatus(Request $request, int|string $id_pesanan): JsonResponse|RedirectResponse

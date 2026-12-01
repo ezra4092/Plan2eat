@@ -22,15 +22,13 @@
           request()->routeIs('pelanggan.langganan', 'pelanggan.meal_plan*') => 'langganan',
           request()->routeIs('pelanggan.ulasan*') => 'ulasan',
           request()->routeIs('pelanggan.profil_kesehatan*') => 'profil',
-          request()->routeIs('umkm.menu*', 'umkm.flashsale*') => 'menu',
+          request()->routeIs('umkm.menu*') => 'menu',
           request()->routeIs('umkm.pesanan*') => 'pesanan',
           request()->routeIs('umkm.laporan_keuangan*') => 'keuangan',
           request()->routeIs('umkm.profil*') => 'profil',
           request()->routeIs('admin.umkm*') => 'umkm',
           request()->routeIs('admin.data_master*') => 'data_master',
-          request()->routeIs('admin.pengguna*') => 'pengguna',
-          request()->routeIs('admin.ulasan*') => 'ulasan',
-          request()->routeIs('admin.laporan', 'admin.transaksi') => 'laporan',
+          request()->routeIs('admin.laporan*') => 'laporan',
           default => 'beranda',
       };
   }
@@ -52,7 +50,7 @@
 
     <div class="nav-menu-list">
       <a href="{{ route('pelanggan.beranda') }}"
-         class="nav-item {{ request()->routeIs('pelanggan.beranda', 'pelanggan.mitra', 'pelanggan.menu*', 'pelanggan.flashsale', 'pelanggan.keranjang*', 'pelanggan.checkout', 'pelanggan.pesanan-detail') || $resolvedActiveMenu === 'beranda' ? 'active' : '' }}">
+         class="nav-item {{ request()->routeIs('pelanggan.beranda', 'pelanggan.mitra', 'pelanggan.menu*', 'pelanggan.keranjang*', 'pelanggan.checkout', 'pelanggan.pesanan-detail') || $resolvedActiveMenu === 'beranda' ? 'active' : '' }}">
         <div class="nav-icon-box" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 10.5 12 3l9 7.5"/>
@@ -122,7 +120,7 @@
       </a>
 
       <a href="{{ route('umkm.menu') }}"
-         class="nav-item {{ request()->routeIs('umkm.menu*', 'umkm.flashsale*') || in_array($resolvedActiveMenu, ['manajemen', 'menu'], true) ? 'active' : '' }}">
+         class="nav-item {{ request()->routeIs('umkm.menu*') || in_array($resolvedActiveMenu, ['manajemen', 'menu'], true) ? 'active' : '' }}">
         <div class="nav-icon-box" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/>
@@ -213,7 +211,7 @@
       </a>
 
       <a href="{{ route('admin.laporan') }}"
-         class="nav-item {{ request()->routeIs('admin.laporan', 'admin.transaksi') || $resolvedActiveMenu === 'laporan' ? 'active' : '' }}">
+         class="nav-item {{ request()->routeIs('admin.laporan*') || $resolvedActiveMenu === 'laporan' ? 'active' : '' }}">
         <div class="nav-icon-box" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>

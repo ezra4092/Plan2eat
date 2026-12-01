@@ -106,7 +106,6 @@ Route::middleware(['auth'])->group(function (): void {
         Route::get('/pelanggan/mitra', [UmkmController::class, 'pelangganMitra'])->name('pelanggan.mitra');
         Route::get('/pelanggan/menu', [MenuController::class, 'pelangganMenu'])->name('pelanggan.menu');
         Route::get('/pelanggan/menu/{id_menu}', [MenuController::class, 'show'])->name('pelanggan.menu-detail');
-        Route::get('/pelanggan/flash-sale', [FlashSaleController::class, 'pelangganFlashSale'])->name('pelanggan.flashsale');
 
         // --- Pemesanan & Pembayaran (Pelanggan) ---
         Route::get('/pelanggan/keranjang', [PesananController::class, 'keranjang'])->name('pelanggan.keranjang');
@@ -114,7 +113,6 @@ Route::middleware(['auth'])->group(function (): void {
         Route::delete('/pelanggan/keranjang/hapus/{index}', [PesananController::class, 'hapusItemKeranjang'])->name('pelanggan.keranjang-hapus');
         Route::get('/pelanggan/checkout', [PesananController::class, 'checkoutPage'])->name('pelanggan.checkout');
         Route::post('/pelanggan/pesanan', [PesananController::class, 'store'])->name('pelanggan.pesanan-create');
-        Route::get('/pelanggan/riwayat-pesanan', [PesananController::class, 'history'])->name('pelanggan.pesanan');
         Route::get('/pelanggan/pesanan/{id_pesanan}', [PesananController::class, 'show'])->name('pelanggan.pesanan-detail');
         Route::post('/pelanggan/pesanan/{id_pesanan}/pesan-lagi', [PesananController::class, 'pesanLagi'])->name('pelanggan.pesanan-reorder');
         Route::post('/pelanggan/pesanan/{id_pesanan}/batal', [PembatalanController::class, 'batal'])->name('pelanggan.pesanan-batal');
@@ -124,8 +122,6 @@ Route::middleware(['auth'])->group(function (): void {
         // --- Ulasan & Rating (Pelanggan) ---
         Route::get('/pelanggan/ulasan', [UlasanController::class, 'index'])->name('pelanggan.ulasan');
         Route::post('/pelanggan/ulasan', [UlasanController::class, 'store'])->name('pelanggan.ulasan-create');
-        Route::put('/pelanggan/ulasan/{id_ulasan}', [UlasanController::class, 'update'])->name('pelanggan.ulasan-update');
-        Route::delete('/pelanggan/ulasan/{id_ulasan}', [UlasanController::class, 'destroy'])->name('pelanggan.ulasan-delete');
 
         // --- Langganan ---
         Route::get('/pesanan/langganan', [PesananController::class, 'langganan'])
@@ -157,14 +153,10 @@ Route::middleware(['auth'])->group(function (): void {
         Route::patch('/umkm/menu/{id_menu}/stok', [MenuController::class, 'updateStok'])->name('umkm.menu-stok');
 
         // --- Manajemen Flash Sale (CRUD Dialog) ---
-        Route::get('/umkm/flash-sale', [FlashSaleController::class, 'index'])->name('umkm.flashsale');
         Route::post('/umkm/flash-sale', [FlashSaleController::class, 'store'])->name('umkm.flashsale-create');
-        Route::put('/umkm/flash-sale/{id_flash_sale}', [FlashSaleController::class, 'update'])->name('umkm.flashsale-update');
-        Route::delete('/umkm/flash-sale/{id_flash_sale}', [FlashSaleController::class, 'destroy'])->name('umkm.flashsale-delete');
 
         // --- Manajemen Pesanan Masuk UMKM ---
         Route::get('/umkm/pesanan', [PesananController::class, 'pesananMasuk'])->name('umkm.pesanan');
-        Route::get('/umkm/pesanan/{id_pesanan}', [PesananController::class, 'detailPesananMasuk'])->name('umkm.pesanan-detail');
         Route::put('/umkm/pesanan/{id_pesanan}/status', [PesananController::class, 'updateStatus'])->name('umkm.pesanan-status');
         Route::post('/umkm/pesanan/{id_pesanan}/batalkan', [PembatalanController::class, 'batalDariUmkm'])->name('umkm.pesanan-batal');
         Route::post('/umkm/pesanan/{id_pesanan}/pembatalan/konfirmasi', [PembatalanController::class, 'konfirmasiUmkm'])->name('umkm.pesanan-batal-konfirmasi');
@@ -190,20 +182,11 @@ Route::middleware(['auth'])->group(function (): void {
         Route::put('/data-master/jenis-menu/{id}', [DataMasterController::class, 'updateJenisMenu'])->name('data_master.jenis_menu_update');
         Route::delete('/data-master/jenis-menu/{id}', [DataMasterController::class, 'destroyJenisMenu'])->name('data_master.jenis_menu_delete');
 
-        // Pengelolaan Pengguna (Master Data)
-        Route::get('/pengguna', [AdminController::class, 'pengguna'])->name('pengguna');
-        Route::patch('/pengguna/{id_user}/suspend', [AdminController::class, 'toggleSuspend'])->name('pengguna.suspend');
-        Route::delete('/pengguna/{id_user}', [AdminController::class, 'hapusPengguna'])->name('pengguna.delete');
-
         // Verifikasi UMKM
         Route::get('/umkm', [VerifikasiUmkmController::class, 'index'])->name('umkm');
         Route::put('/umkm/{id_umkm}/verifikasi', [VerifikasiUmkmController::class, 'update'])->name('umkm-verifikasi');
 
         Route::get('/laporan', [AdminController::class, 'laporan'])->name('laporan');
         Route::get('/laporan/csv', [AdminController::class, 'laporanCsv'])->name('laporan.csv');
-        Route::get('/pengaturan', fn () => redirect()->route('admin.dashboard'))->name('pengaturan');
-        Route::get('/ulasan', [AdminController::class, 'ulasan'])->name('ulasan');
-        Route::get('/transaksi', [AdminController::class, 'transaksi'])->name('transaksi');
-        Route::delete('/ulasan/{id_ulasan}', [AdminController::class, 'hapusUlasan'])->name('ulasan.delete');
     });
 });
